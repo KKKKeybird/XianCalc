@@ -60,7 +60,9 @@ def package(dest):
         for file in package.files or []:
             if ".." in file.parts or "__pycache__" in file.parts or file.suffix == ".pyc":
                 continue
-            if file.parts[0] == "webview" and "lib" in file.parts:
+            # Only exclude the Windows/Android binaries at the top level.
+            # webview/js/lib is part of the bootstrap script even on GTK.
+            if file.parts[:2] == ("webview", "lib"):
                 continue
             if "tests" in file.parts and file.parts[0] in {"sympy", "mpmath"}:
                 continue
@@ -72,6 +74,10 @@ def package(dest):
             path = target / "vendor" / file
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, path)
+    bridge = target / "vendor/webview/js"
+    for script in ("api.js", "finish.js", "lib/polyfill.js", "lib/dom_json.js"):
+        if not (bridge / script).is_file():
+            raise RuntimeError(f"Missing pywebview script: {script}")
     put(tree / "DEBIAN/control", CONTROL)
     put(
         tree / "usr/bin/xiancalc",
