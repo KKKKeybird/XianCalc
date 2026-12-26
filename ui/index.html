@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'"
+    />
+    <title>弦算</title>
+    <link rel="stylesheet" href="vendor/mathlive-static.css" />
+    <link rel="stylesheet" href="vendor/mathlive-fonts.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="classic.css" />
+    <script defer src="vendor/mathlive.min.js"></script>
+    <script defer src="graph.js"></script>
+    <script defer src="classic.js"></script>
+    <script defer src="main.js"></script>
+  </head>
+  <body data-mode="classic">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+          <defs>
+            <linearGradient id="logo" x2=".8" y2="1">
+              <stop stop-color="#7a6df7" />
+              <stop offset="1" stop-color="#4837da" />
+            </linearGradient>
+          </defs>
+          <rect width="36" height="36" fill="url(#logo)" rx="10" />
+          <path
+            d="M6 20 Q10 21 13 13 T20 16 T25 23 T30 15"
+            stroke="white"
+            stroke-width="2.7"
+            stroke-linecap="round"
+            fill="none"
+          />
+          <circle cx="11" cy="26" r="2" fill="#b6fcea" />
+        </svg>
+        <strong>弦算</strong>
+      </div>
+      <span class="rule sheet-only"></span>
+      <button id="file" title="工作区菜单"><span id="title"></span><i data-i="down"></i></button>
+      <span id="saveState" title="工作区自动保存在本机"></span>
+      <div class="spacer"></div>
+      <div id="views" role="group" aria-label="切换视图">
+        <button id="classicMode" aria-pressed="true" title="经典查询 · ⌘/Ctrl 1">
+          <i data-i="search"></i>经典查询
+        </button>
+        <button id="workMode" aria-pressed="false" title="工作台 · ⌘/Ctrl 2">
+          <i data-i="layout"></i>工作台
+        </button>
+      </div>
+      <button id="history" class="icon" title="查询历史" aria-label="查询历史">
+        <i data-i="history"></i>
+      </button>
+      <button id="prefs" title="数学环境">
+        <span id="domain">实数</span><b>·</b><span id="digits">12 位</span><i data-i="down"></i>
+      </button>
+      <button id="help" class="icon" title="帮助与示例" aria-label="帮助与示例">
+        <i data-i="help"></i>
+      </button>
+      <button id="toggle" class="icon" title="显示或隐藏侧栏" aria-label="显示或隐藏侧栏">
+        <i data-i="panel"></i>
+      </button>
+    </header>
+    <section id="classic" aria-label="经典查询">
+      <div class="query-wrap">
+        <div class="welcome" aria-hidden="true">
+          <div class="wordmark">Xian<span>Calc</span></div>
+        </div>
+        <div class="query-box">
+          <div class="query-entry">
+            <div id="formula"></div>
+            <button id="clearQuery" class="icon" aria-label="清空输入" title="清空输入" hidden>
+              <i data-i="close"></i>
+            </button>
+            <button id="submitQuery" aria-label="计算" title="计算 · Enter">
+              <i data-i="forward"></i>
+            </button>
+          </div>
+          <div id="queryDock">
+            <button id="querySource" title="编辑 LaTeX · ⌘/Ctrl L"><i data-i="code"></i>LaTeX</button>
+          </div>
+        </div>
+        <div id="queryMessage" role="status" hidden></div>
+        <div id="queryResults" aria-live="polite" hidden></div>
+        <div id="explore">
+          <div class="section-title">
+            <h2>示例</h2>
+            <button id="moreExamples"><i data-i="swap"></i>换一组</button>
+          </div>
+          <div id="sampleGrid"></div>
+          <div id="recent" hidden></div>
+        </div>
+      </div>
+    </section>
+    <main hidden>
+      <section id="sheet">
+        <div class="topbar">
+          <h2>表达式</h2>
+          <div class="spacer"></div>
+          <button id="source" title="编辑当前行的 LaTeX 源码"><i data-i="code"></i>LaTeX</button>
+          <span class="rule"></span>
+          <button id="newRow" title="添加一行"><i data-i="plus"></i>添加</button>
+        </div>
+        <div id="scroller">
+          <div id="rows"></div>
+          <button id="append"><i data-i="plus"></i>新表达式</button>
+        </div>
+        <div id="status" hidden><span></span><button id="stop">取消</button></div>
+        <div id="dock">
+          <div id="tools"></div>
+          <button id="keyboard" class="icon" title="数学键盘" aria-label="数学键盘">
+            <i data-i="keyboard"></i>
+          </button>
+        </div>
+      </section>
+      <div id="divider" role="separator" aria-label="调整两栏宽度"></div>
+      <aside>
+        <nav class="topbar">
+          <button data-tab="graph" class="active"><i data-i="plot"></i>图像</button>
+          <button data-tab="analysis"><i data-i="analytic"></i>分析</button>
+          <button data-tab="vars"><i data-i="vars"></i>变量</button>
+          <span class="spacer"></span>
+          <button id="hide" class="icon" title="收起面板" aria-label="收起面板">
+            <i data-i="close"></i>
+          </button>
+        </nav>
+        <div id="graph">
+          <div id="viewport">
+            <canvas id="canvas" aria-label="函数图像，拖动平移，滚轮缩放"></canvas>
+            <div class="zoom">
+              <button id="zoomIn" title="放大" aria-label="放大"><i data-i="plus"></i></button>
+              <button id="zoomOut" title="缩小" aria-label="缩小"><i data-i="minus"></i></button>
+              <button id="home" title="重置坐标" aria-label="重置坐标"><i data-i="home"></i></button>
+            </div>
+            <div id="plotHint" hidden></div>
+            <div id="coord" hidden></div>
+          </div>
+          <div id="legend"></div>
+          <div id="preview">
+            <div class="preview-title">
+              <h3>函数分析</h3>
+              <span class="spacer"></span><button id="seeAll">全部分析<i data-i="right"></i></button>
+            </div>
+            <div id="quick"></div>
+          </div>
+        </div>
+        <div id="analysis" class="pane" hidden></div>
+        <div id="vars" class="pane" hidden></div>
+      </aside>
+    </main>
+    <div id="popover" hidden></div>
+    <dialog id="dialog"><div id="inside"></div></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,358 @@
+"""Incremental worksheet evaluation and contextual analysis."""
+
+import math
+from dataclasses import dataclass
+from functools import lru_cache
+
+import sympy as s
+
+from .mathcore import Environment, Function, Value, root_set, simplified, symbol, value
+from .parser import InputError, Parser, is_variable, split_relation, tokens
+
+
+def tex(expr):
+    rendered = s.latex(
+        expr,
+        inv_trig_style="full",
+        mat_delim="(",
+        mat_str="matrix",
+        fold_short_frac=False,
+        imaginary_unit="i",
+    )
+    if len(rendered) > 3500:
+        raise InputError("结果过长，无法完整显示")
+    return rendered
+
+
+def condition(g):
+    if isinstance(g, s.Unequality) and len(g.free_symbols) == 1:
+        var = next(iter(g.free_symbols))
+        term = g.lhs - g.rhs
+        if term.is_polynomial(var) and s.degree(term, var) == 1:
+            return s.Ne(var, -term.subs(var, 0) / term.coeff(var))
+    return g
+
+
+def details(v):
+    return r",\quad ".join(tex(condition(g)) for g in v.guards)
+
+
+def approx(expr, digits):
+    if (
+        not expr.is_number
+        or expr.is_Integer
+        or expr in (s.oo, -s.oo)
+        or expr.has(s.Integral, s.Sum, s.Product, s.Limit, s.Derivative)
+    ):
+        return ""
+    n = s.N(expr, digits)
+    if n.is_finite is not True:
+        return ""
+    result = tex(n)
+    return result if result != tex(expr) else ""
+
+
+@dataclass
+class Entry:
+    output: dict
+    plot: Value | None = None
+    var: s.Symbol | None = None
+    answer: Value | None = None
+
+
+def evaluate_line(text, mode, env, digits):
+    if mode == "query":
+        from .query import query_mode
+
+        mode = query_mode(text)
+    lhs, relation, rhs = split_relation(tokens(text))
+    if not rhs:
+        return Entry({})
+    scalar = len(lhs) == 1 and is_variable(lhs[0])
+    function = (
+        len(lhs) == 4
+        and lhs[1] == "("
+        and lhs[3] == ")"
+        and is_variable(lhs[0])
+        and is_variable(lhs[2])
+    )
+    define = (
+        relation
+        and mode != "equation"
+        and (mode == "define" or relation == ":=" or (mode == "auto" and (scalar or function)))
+    )
+    if define and not (scalar or function):
+        raise InputError("定义请用 a=2 或 f(x)=x^2")
+    name = lhs[0] if define else ""
+    var = symbol(lhs[2], env.complex) if define and function else None
+    shadow = {var.name} if var else set()
+    if define and function and name == var.name:
+        raise InputError("函数名和自变量请使用不同字母")
+    if define and name in rhs and name not in shadow:
+        raise InputError("定义不能引用自身，请使用另一个名字")
+    tree = Parser(rhs, env.functions).parse()
+    if relation and not define:
+        xtokens = [t for t in lhs + rhs if is_variable(t) and t not in env.functions]
+        if "x" in xtokens:
+            shadow.add("x")
+        elif scalar:
+            shadow.add(lhs[0])
+    raw = env.evaluate(tree, shadow)
+    kind = "expr"
+    answer = simplified(raw) if tree[0] not in ("factor", "expand", "series") else raw
+    caption = ""
+    if relation and not define:
+        orig = env.evaluate(Parser(lhs, env.functions).parse(), shadow)
+        dif = value(orig.expr - raw.expr, orig.guards + raw.guards)
+        variables = (dif.expr.free_symbols | orig.expr.free_symbols | raw.expr.free_symbols).union(
+            *(g.free_symbols for g in dif.guards)
+        )
+        if not variables:
+            verdict = dif.expr.equals(0)
+            return Entry(
+                {
+                    "kind": "check",
+                    "text": {True: "等式成立", False: "等式不成立", None: "无法确定"}[verdict],
+                }
+            )
+        var = next((x for x in variables if x.name == "x"), sorted(variables, key=str)[0])
+        roots = root_set(dif, var, env.complex)
+        caption = tex(var) + r"\in "
+        answer = value(roots, [g for g in dif.guards if var not in g.free_symbols])
+        kind = "equation"
+        graph = simplified(dif)
+    else:
+        graph = answer
+        if define:
+            kind = "function" if function else "variable"
+        elif tree[0] in ("diff", "int", "limit", "sum", "prod", "series", "solve"):
+            kind = tree[0]
+        elif answer.expr.is_Matrix:
+            kind = "matrix"
+
+    expr = answer.expr
+    output = dict(
+        kind=kind,
+        exact=caption + tex(expr),
+        approx=approx(expr, digits),
+        guards=details(answer),
+        name=name,
+    )
+    if answer.constant and not expr.has(s.Integral):
+        output["exact"] += r" + C"
+    if expr.has(s.ConditionSet, s.Integral, s.Sum, s.Product, s.Limit, s.Derivative):
+        output["note"] = "未完全求出，保留符号形式"
+    if expr is s.S.EmptySet:
+        output["note"] = "当前数域无解"
+    free = graph.expr.free_symbols.union(*(g.free_symbols for g in graph.guards))
+    if var is None and len(free) == 1:
+        var = next(iter(free))
+    if (
+        not var
+        or free - {var}
+        or graph.expr.is_Matrix
+        or isinstance(graph.expr, s.Set)
+        or graph.expr.has(s.Integral, s.Sum, s.Product, s.Limit, s.Order, s.Derivative)
+    ):
+        graph = var = None
+    else:
+        output["axis"] = tex(var)
+        output["graph"] = tex(graph.expr)
+    if define:
+        key = lhs[0]
+        if function:
+            env.names.pop(key, None)
+            env.functions[key] = Function(symbol(lhs[2], env.complex), answer)
+            output["label"] = tex(symbol(key)) + "(" + tex(symbol(lhs[2])) + ")"
+        else:
+            env.functions.pop(key, None)
+            env.names[key] = answer
+            output["label"] = tex(symbol(key))
+    return Entry(output, graph, var, answer)
+
+
+def failure(exc):
+    if isinstance(exc, InputError):
+        return str(exc)
+    if isinstance(exc, (ZeroDivisionError, s.matrices.exceptions.NonInvertibleMatrixError)):
+        return "在此处未定义，或矩阵不可逆"
+    if isinstance(exc, s.matrices.exceptions.ShapeError):
+        return "矩阵维度不匹配"
+    if isinstance(exc, (OverflowError, RecursionError)):
+        return "运算超出范围，请拆分表达式"
+    return "暂时无法计算，请检查表达式、参数和数域"
+
+
+@lru_cache(maxsize=128)
+def analysis(v, x, complex_mode):
+    result = []
+    expr = v.expr
+    if x is None:
+        return result
+
+    def add(label, get):
+        try:
+            value_ = get()
+            if isinstance(value_, str):
+                text = value_
+            elif value_ is None or value_.has(s.ConditionSet, s.Integral, s.Derivative):
+                return
+            else:
+                text = tex(value_)
+            if len(text) < 480:
+                result.append({"title": label, "latex": text})
+        except Exception:
+            # One unsupported transform must not hide the other results.
+            pass
+
+    def domain():
+        d = s.calculus.util.continuous_domain(expr, x, s.S.Reals)
+        for g in v.guards:
+            d = d.intersect(g.as_set())
+        return d
+
+    if not complex_mode:
+        add("实数连续区间", domain)
+    add("一阶导数", lambda: s.diff(expr, x))
+    add("二阶导数", lambda: s.diff(expr, x, 2))
+    add("零点", lambda: root_set(v, x, complex_mode))
+    if expr.is_polynomial(x) and 1 <= s.degree(expr, x) <= 6:
+        add("驻点横坐标", lambda: root_set(Value(s.diff(expr, x), v.guards), x, complex_mode))
+        factor = s.factor(expr)
+        if factor != expr:
+            add("因式分解", lambda: factor)
+    if s.count_ops(expr) < 22:
+
+        def primitive():
+            f = s.integrate(expr, x)
+            if not f.has(s.Integral):
+                return tex(f) + " + C"
+
+        add("不定积分", primitive)
+    return result
+
+
+@lru_cache(maxsize=128)
+def sampler(v, x):
+    # All identifiers originate from the parser's finite whitelist, never Python text.
+    args = [v.expr, *v.guards]
+    fn = s.lambdify([x], args, modules="math", dummify=True, docstring_limit=0)
+    zeros = set()
+    for guard in v.guards:
+        if isinstance(guard, s.Unequality):
+            z = guard.lhs - guard.rhs
+            if z.is_polynomial(x) and s.degree(z, x) <= 5:
+                roots = s.solveset(z, x, s.S.Reals)
+                if isinstance(roots, s.FiniteSet):
+                    zeros.update(roots)
+    holes, poles = [], []
+    for z in zeros:
+        num = v.expr.subs(x, z)
+        if (
+            num.is_real
+            and num.is_finite
+            and all(
+                not (g.subs(x, z) is s.false and not isinstance(g, s.Unequality)) for g in v.guards
+            )
+        ):
+            holes.append([float(z), float(num)])
+        else:
+            poles.append(float(z))
+    return fn, holes, poles
+
+
+def plot(v, x, left, right, count):
+    fn, holes, poles = sampler(v, x)
+
+    def point(t):
+        try:
+            y, *valid = fn(t)
+            if not all(valid):
+                # A removable singularity is drawn separately on the continuous curve.
+                if not any(abs(t - h[0]) < 1e-12 for h in holes):
+                    return None
+            y = float(y)
+            if math.isfinite(y) and abs(y) <= 1e12:
+                return y
+        except (ArithmeticError, ValueError, TypeError, NameError):
+            pass
+        return None
+
+    step = (right - left) / count
+    ys = []
+    for i in range(count + 1):
+        t = left + i * step
+        y = point(t)
+        if y is not None and i and ys[-1] is not None:
+            prev = ys[-1]
+            if any(t - step < p <= t for p in poles):
+                y = None
+            elif abs(y - prev) > 1:
+                mid = point(t - step / 2)
+                if mid is None or abs(mid - (y + prev) / 2) > abs(y - prev) * 0.45:
+                    y = None
+        ys.append(y)
+    return dict(values=ys, holes=holes, left=left, right=right)
+
+
+class Worksheet:
+    def __init__(self):
+        self.opts = None
+        self.keys = []
+        self.entries = []
+        self.envs = []
+
+    def prepare(self, req):
+        items = req["items"]
+        if not isinstance(items, list) or len(items) > 80:
+            raise InputError("每个工作区最多 80 行")
+        opts = (req.get("domain") == "complex", max(3, min(100, int(req.get("digits", 12)))))
+        keys = [(r["latex"], r.get("mode", "auto")) for r in items]
+        i = 0
+        if opts == self.opts:
+            while i < min(len(keys), len(self.keys)) and keys[i] == self.keys[i]:
+                i += 1
+        self.opts = opts
+        self.keys = self.keys[:i]
+        self.envs = self.envs[:i]
+        self.entries = self.entries[:i]
+        env = self.envs[-1] if i else Environment(opts[0])
+        for key in keys[i:]:
+            new_env = env.copy()
+            try:
+                entry = evaluate_line(*key, new_env, opts[1])
+                env = new_env
+            except Exception as exc:
+                entry = Entry({"error": failure(exc)})
+            self.keys.append(key)
+            self.envs.append(env)
+            self.entries.append(entry)
+
+    def handle(self, req):
+        self.prepare(req)
+        if req["action"] == "calc":
+            return {"rows": [e.output for e in self.entries]}
+        if req["action"] == "details":
+            from .query import followups
+
+            if len(self.entries) != 1 or self.keys[0][1] != "query":
+                raise InputError("查询只支持一条表达式")
+            return {"cards": followups(self.entries[0], self.keys[0][0], *self.opts)}
+        if req["action"] == "analyze":
+            e = self.entries[req["index"]]
+            return {"cards": analysis(e.plot, e.var, self.opts[0]) if e.plot else []}
+        if req["action"] == "plot":
+            left, right = float(req["left"]), float(req["right"])
+            if not -1e6 <= left < right <= 1e6 or right - left < 1e-6:
+                raise InputError("请缩小或重置坐标范围")
+            count = min(max(120, int(req["count"])), 2400)
+            curves = []
+            for i in req["indices"][:10]:
+                e = self.entries[i]
+                if e.plot:
+                    try:
+                        curves.append({"index": i, **plot(e.plot, e.var, left, right, count)})
+                    except Exception:
+                        continue
+            return {"curves": curves}
+        raise InputError("未知操作")

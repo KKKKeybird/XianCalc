@@ -1,0 +1,99 @@
+name: Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**.png"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**.png"]
+permissions:
+  contents: read
+jobs:
+  packages:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15]
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os != 'Linux'
+        with:
+          python-version: '3.13'
+      - name: Install Python runtime and test packages
+        if: runner.os != 'Linux'
+        run: python -m pip install -r requirements-dev.txt
+      - name: Install system WebKit and isolated build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb xauth xclip fonts-noto-cjk
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          sed -e '/pywebview\[gtk\]/d' -e 's/; sys_platform != "linux"//' requirements.txt > "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -r "$RUNNER_TEMP/requirements.txt" pytest==9.2.0
+      - name: Mathematical, storage and worker tests
+        run: python -m pytest -q
+      - name: Check UI sources
+        run: |
+          node --check ui/main.js
+          node --check ui/graph.js
+          node --check ui/classic.js
+      - name: Build macOS app and test both modes
+        if: runner.os == 'macOS'
+        run: |
+          python scripts/build.py build
+          bundle=$(find "$RUNNER_TEMP" -type d -path '*/dist/XianCalc.app' -print -quit)
+          test -n "$bundle"
+          codesign --verify --strict --deep "$bundle"
+          "$bundle/Contents/MacOS/XianCalc" --self-test
+          mkdir -p artifacts
+          ditto -c -k --keepParent --norsrc "$bundle" "artifacts/XianCalc-0.2.0-macOS-$(uname -m).zip"
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - name: Build Windows executable and test both modes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          python scripts/build.py build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $app = Get-ChildItem -Path $env:RUNNER_TEMP -Filter XianCalc.exe -File -Recurse |
+            Where-Object { $_.Directory.Name -eq 'XianCalc' -and $_.Directory.Parent.Name -eq 'dist' } | Select-Object -First 1
+          if (!$app) { throw 'Missing executable' }
+          $p = Start-Process -FilePath $app.FullName -ArgumentList '--self-test' -PassThru
+          if (!$p.WaitForExit(120000)) { throw 'Window smoke test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Native check failed with exit code $($p.ExitCode)" }
+          New-Item -ItemType Directory -Path artifacts | Out-Null
+          Compress-Archive -Path $app.Directory.FullName -DestinationPath artifacts/XianCalc-0.2.0-Windows-x64.zip
+      - name: Build Linux deb and test the installed launcher
+        if: runner.os == 'Linux'
+        run: |
+          python scripts/debian.py
+          mkdir -p artifacts
+          cp "$RUNNER_TEMP"/xiancalc-deb-*/dist/*.deb artifacts/
+          sudo dpkg -i artifacts/*.deb
+          timeout 110 xvfb-run -a xiancalc --self-test
+        env:
+          TMPDIR: ${{ runner.temp }}
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: XianCalc-${{ runner.os }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 7
