@@ -195,6 +195,11 @@ class Api:
         self._query_file = self._storage.with_name("queries.json")
         self._window = None
 
+    def preview(self, source):
+        from .input import preview
+
+        return preview(source)
+
     def calculate(self, req):
         return self._runner.request(req, timeout=5 if req["action"] != "calc" else 10)
 

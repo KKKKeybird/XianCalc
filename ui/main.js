@@ -380,10 +380,13 @@ function configureField(mf) {
     ...mf.inlineShortcuts,
     log: '\\log',
     diff: '\\operatorname{diff}',
-    lim: '\\lim_{#?\\to #?}',
+    lim: '\\lim_{x\\to #?}#?',
+    sum: '\\sum_{n=1}^{#?}#?',
+    oo: '\\infty',
   };
   for (const key of ['iff', 'xx', 'ch', 'sh', 'th']) delete shortcuts[key];
   mf.inlineShortcuts = shortcuts;
+  attachEditor(mf);
 }
 function renderRows() {
   const root = $('#rows');
@@ -479,7 +482,12 @@ function showResult(r, i) {
   const { answer, slider, mf } = fields[i],
     d = doc.items[i];
   answer.replaceChildren();
-  if (r.error) answer.append(make('span', 'error', r.error));
+  if (r.error)
+    answer.append(
+      d.latex.includes('\\placeholder')
+        ? make('span', 'note', '请填完空位')
+        : make('span', 'error', r.error),
+    );
   else if (r.text) answer.append(make('span', 'note', r.text));
   else if (r.exact) {
     const redundant =
@@ -697,7 +705,7 @@ function renderAnalysis(message = '') {
     pane.append(card('无穷和', r.exact));
     if (r.guards) summary.append(card(r.convergence ? '收敛条件' : '成立条件', r.guards));
     else if (r.approx) summary.append(card('数值近似', r.approx));
-    for (const c of cards) pane.append(card(c.title, c.latex, true));
+    for (const c of cards) pane.append(card(c.title, c.latex, true, c.text));
   } else if (r.axis) {
     const names = ['零点', '驻点横坐标', '一阶导数', '二阶导数', '实数连续区间'];
     const picks = names
@@ -705,7 +713,7 @@ function renderAnalysis(message = '') {
       .filter(Boolean)
       .slice(0, 2);
     if (picks.length) summary.append(...picks.map((c) => card(c.title, c.latex)));
-    for (const c of cards) pane.append(card(c.title, c.latex, true));
+    for (const c of cards) pane.append(card(c.title, c.latex, true, c.text));
   } else if (r.exact) {
     summary.append(card('精确结果', r.exact));
     pane.append(card('精确结果', r.exact));
@@ -721,10 +729,12 @@ function renderAnalysis(message = '') {
   }
   $('#preview h3').textContent = r.axis ? '函数分析' : '计算结果';
 }
-function card(name, latex, insert = false) {
+function card(name, latex, insert = false, text) {
   const box = make('div', 'card');
-  box.append(make('small', '', name), math(latex));
-  if (insert) {
+  box.append(make('small', '', name));
+  if (latex) box.append(math(latex));
+  if (text) box.append(make('span', 'analysis-note', text));
+  if (insert && latex) {
     const b = btn('', () => copy(latex), 'copy', 'icon');
     b.title = '复制 LaTeX';
     box.append(b);
@@ -839,10 +849,18 @@ function help() {
       'p',
       '',
       classic.visible
-        ? '按 Enter 提交单次查询。用右箭头离开分母或指数，Esc 取消计算。经典查询不会读取工作台中的变量。可用 ⌘/Ctrl + 1 或 2 切换视图。'
+        ? '按 Enter 提交单次查询。空格或右箭头离开当前层，Tab 跳至下一个空位。分母与指数内的加减请用括号。Esc 取消计算。经典查询不会读取工作台中的变量。可用 ⌘/Ctrl + 1 或 2 切换视图。'
         : '按 Enter 进入下一行，Shift + Enter 插入一行。点彩色圆点切换曲线，点行末菜单可添加滑块、切换等号含义或冻结结果副本。',
     ),
   );
+  if (classic.visible)
+    box.append(
+      make(
+        'p',
+        'hint',
+        '切到「文本」可输入 sum x^n/n from n=1 to infinity、求导 x^3、solve x^2 <= 4、6 choose 2、gcd(18,24)。mean、median、variance 和 stdev 接受逗号分隔的数字，方差和标准差按总体计算。',
+      ),
+    );
   box.append(make('h3', '', classic.visible ? '点击示例直接计算' : '点击示例，插入当前行下方'));
   const examples = [
     ['高阶导数', '\\frac{d^2}{dx^2}\\sin(x)'],
@@ -851,6 +869,8 @@ function help() {
     ['函数级数', '\\sum_{n=1}^{+\\infty}x^{-n}'],
     ['级数', '\\sum_{n=1}^{\\infty}\\frac{1}{n^2}'],
     ['方程', 'x^2-5x+6=0'],
+    ['幂级数与端点', '\\sum_{n=1}^{\\infty}\\frac{x^n}{n}'],
+    ['不等式', 'x^2\\le 4'],
     ['行列式', '\\operatorname{det}([1,2;3,4])'],
     ['展开', '\\operatorname{expand}((x+1)^3)'],
     ['因式分解', '\\operatorname{factor}(x^2-1)'],
@@ -874,7 +894,7 @@ function help() {
       'hint',
       '逐行引用上文，变量名为单字母。e、i、π 为常量，ln 和 log 默认为自然对数。建议明确使用括号。支持常用 LaTeX 数学子集。',
     ),
-    make('p', 'hint', '弦算 XianCalc · 0.2.1　离线计算 · SymPy / MathLive'),
+    make('p', 'hint', '弦算 XianCalc · 0.3.0　离线计算 · SymPy / MathLive'),
   );
   modal('使用帮助', box);
 }
@@ -911,6 +931,7 @@ function controls() {
     ['\\frac{\\square}{\\square}', '\\frac{#@}{#?}', '分数'],
     ['x^2', '#@^{2}', '平方'],
     ['\\sqrt{\\square}', '\\sqrt{#@}', '根号'],
+    ['x^{\\square}', '#@^{#?}', '幂'],
     ['\\pi', '\\pi', '圆周率'],
     ['\\sin', '\\sin(#@)', '正弦'],
     ['\\frac{d}{dx}', '\\frac{d}{dx}(#@)', '求导'],
@@ -923,11 +944,16 @@ function controls() {
     const b = btn('', () => {
       const mf = classic.visible ? classic.mf : fields[doc.active].mf;
       mf.focus();
-      mf.insert(tpl, { selectionMode: 'placeholder' });
+      const template =
+        mf.selectionIsCollapsed && !['分数', '平方', '幂'].includes(title)
+          ? tpl.replace('#@', '#?')
+          : tpl;
+      mf.insert(template, { selectionMode: 'placeholder' });
     });
     b.onpointerdown = (e) => e.preventDefault();
     b.append(math(label));
     b.title = title;
+    b.setAttribute('aria-label', title);
     $('#tools').append(b);
   }
   $('#keyboard').onpointerdown = (e) => e.preventDefault();
@@ -953,8 +979,9 @@ function controls() {
           ? {
               n: () => classic.fill(''),
               k: () => {
-                classic.mf.focus();
-                classic.mf.select();
+                const target = classic.plain.enabled ? classic.plain.field : classic.mf;
+                target.focus();
+                target.select();
               },
             }
           : { s: save, o: load, n: () => replaceDoc(blank()) }),

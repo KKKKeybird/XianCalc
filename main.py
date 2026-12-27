@@ -101,8 +101,23 @@ def run():
                 raise AssertionError("conditional geometric series report did not complete")
             assert window.evaluate_js("""document.querySelector('.query-conditions').innerText.includes('收敛条件') &&
                 document.querySelector('#queryResults').innerText.includes('部分和')""")
+            window.evaluate_js("""(() => {
+                document.getElementById('linear').click();
+                const field=document.getElementById('plain');
+                field.value='sum x^n/n from n=1 to infinity';
+                field.dispatchEvent(new Event('input'));
+                document.getElementById('submitQuery').click();
+            })()""")
+            for _ in range(110):
+                if window.evaluate_js("""!!document.querySelector('#interpretation .math') &&
+                    document.getElementById('queryResults').innerText.includes('条件收敛') &&
+                    document.getElementById('queryResults').innerText.includes('一致收敛')"""):
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("text preview or convergence report did not complete")
             print(
-                "PASS: conditional series, query report, switch, native WebView, local fonts, worker, plot, edit, session",
+                "PASS: text preview, endpoints, conditional series, query report, switch, native WebView, local fonts, worker, plot, edit, session",
                 flush=True,
             )
             checks.append(True)

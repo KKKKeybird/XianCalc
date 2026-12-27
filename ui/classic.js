@@ -14,7 +14,10 @@ class ClassicQuery {
     $('#formula').classList.add('empty');
     $('#formula').append(this.mf);
     configureField(this.mf);
-    this.mf.addEventListener('input', () => this.edited(this.mf.value));
+    this.plain = new TextEntry(this);
+    this.mf.addEventListener('input', () => {
+      if (!this.plain.enabled && this.latex !== this.mf.value.trim()) this.edited(this.mf.value);
+    });
     this.mf.addEventListener(
       'keydown',
       (event) => {
@@ -22,6 +25,7 @@ class ClassicQuery {
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
           event.stopImmediatePropagation();
+          this.edited(this.mf.value);
           this.submit();
         } else if (event.key === 'Escape' && this.busy) {
           event.preventDefault();
@@ -34,9 +38,10 @@ class ClassicQuery {
     $('#workMode').onclick = () => this.switch('workbench');
     $('#history').onclick = () => this.history();
     $('#querySource').onclick = () => this.source();
-    $('#submitQuery').onclick = () => (this.busy ? this.cancel() : this.submit());
+    $('#submitQuery').onclick = () =>
+      this.busy ? this.cancel() : this.plain.enabled ? this.plain.submit() : this.submit();
     $('#submitQuery').onpointerdown = (e) => e.preventDefault();
-    $('#clearQuery').onclick = () => this.fill('');
+    $('#clearQuery').onclick = () => (this.plain.enabled ? this.plain.open('') : this.fill(''));
     $('#moreExamples').onclick = () => {
       this.samplePage = 1 - this.samplePage;
       this.examples();
@@ -80,7 +85,7 @@ class ClassicQuery {
       $('#queryDock').prepend($('#dock'));
       document.body.classList.remove('pending-view', 'overlay');
       requestAnimationFrame(() => {
-        if (this.visible) this.mf.focus();
+        if (this.visible) (this.plain.enabled ? this.plain.field : this.mf).focus();
       });
     } else {
       if (this.busy) this.cancel(false);
@@ -102,9 +107,14 @@ class ClassicQuery {
     title();
     if (!initial) this.remember();
   }
-  source() {
+  async source() {
+    const source = this.plain.enabled ? await this.plain.parse() : this.latex;
+    if (source === null) {
+      this.plain.field.focus();
+      return;
+    }
     editLatex(
-      this.latex,
+      source,
       (latex) => {
         this.fill(latex);
         if (latex) this.submit();
@@ -128,6 +138,7 @@ class ClassicQuery {
     $('#explore').hidden = false;
   }
   fill(latex) {
+    if (this.plain.enabled) this.plain.show(false);
     this.mf.setValue(latex, { silenceNotifications: true });
     this.edited(latex);
     this.mf.focus();
@@ -294,6 +305,11 @@ class ClassicQuery {
     });
   }
   async submit() {
+    if (this.latex.includes('\\placeholder')) {
+      this.mf.focus();
+      nextSlot(this.mf);
+      return;
+    }
     if (!this.latex) {
       this.mf.focus();
       return;
@@ -348,6 +364,7 @@ class ClassicQuery {
     const label =
       {
         equation: '方程解',
+        inequality: '不等式解集',
         solve: '方程解',
         matrix: '矩阵',
         limit: '极限',
@@ -356,7 +373,7 @@ class ClassicQuery {
         sum: '求和结果',
         prod: '乘积',
         series: '级数展开',
-        check: '等式验证',
+        check: '关系验证',
       }[row.kind] || '结果';
     head.append(make('h2', '', row.infiniteSum ? '无穷和' : label));
     const tools = make('div', 'result-tools');
@@ -416,6 +433,13 @@ class ClassicQuery {
       }
     }
     const priority = [
+      '实数收敛区间',
+      '收敛域',
+      '中心与收敛半径',
+      '部分和',
+      '公比',
+      '公比为 1',
+      '闭式在零点的展开',
       '在复数域中求解',
       '因式分解',
       '展开',
@@ -430,7 +454,11 @@ class ClassicQuery {
     const rank = (t) => (priority.includes(t) ? priority.indexOf(t) : 100);
     for (const c of cards.slice().sort((a, b) => rank(a.title) - rank(b.title))) {
       const pod = make('section', 'result-pod');
-      pod.append(make('h3', '', c.title), math(c.latex), this.copyButton(c.latex));
+      const content = make('div', 'analysis-content');
+      if (c.latex) content.append(math(c.latex));
+      if (c.text) content.append(make('span', 'analysis-note', c.text));
+      pod.append(make('h3', '', c.title), content);
+      if (c.latex) pod.append(this.copyButton(c.latex));
       root.append(pod);
     }
   }

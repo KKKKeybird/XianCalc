@@ -607,3 +607,101 @@ header {
     transition: none !important;
   }
 }
+
+.entry-mode {
+  order: -1;
+  display: flex;
+  flex: none;
+  border-radius: 9px;
+  padding: 3px;
+  background: #f1f2f7;
+}
+.entry-mode button,
+#phraseTools button {
+  font-size: 13px;
+  color: #626b84;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+.entry-mode [aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 1px 3px #20234216;
+  color: var(--primary);
+}
+.entry-hint {
+  color: #707993;
+  font-size: 12px;
+  line-height: 1.7;
+  padding: 9px 5px 0;
+  min-height: 30px;
+}
+#sheetHint {
+  padding: 4px 16px;
+  min-height: 0;
+}
+#sheetHint:empty,
+.linear #queryDock #dock {
+  display: none;
+}
+#plain {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font:
+    18px/1.55 ui-monospace,
+    monospace;
+  padding: 6px 9px;
+}
+#interpretation {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: #f8f8ff;
+  border-radius: 10px;
+  margin: 0 14px 12px;
+  padding: 10px 16px;
+  overflow: auto;
+}
+#interpretation small {
+  font-size: 13px;
+  color: #676b90;
+  flex: none;
+}
+#interpretation .math {
+  font-size: 20px;
+}
+#phraseTools {
+  display: flex;
+  flex: 1;
+  overflow-x: auto;
+  min-height: 39px;
+  align-items: center;
+}
+#phraseTools button:hover {
+  color: var(--primary);
+  background: var(--tint);
+}
+.analysis-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.analysis-note {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #444968;
+  white-space: normal;
+}
+#queryDock #tools button {
+  min-width: 35px;
+}
+#querySource {
+  flex: none;
+}
+#explore {
+  padding-top: 18px;
+}

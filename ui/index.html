@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="classic.css" />
     <script defer src="vendor/mathlive.min.js"></script>
     <script defer src="graph.js"></script>
+    <script defer src="editor.js"></script>
     <script defer src="classic.js"></script>
     <script defer src="main.js"></script>
   </head>
@@ -72,6 +73,16 @@
         <div class="query-box">
           <div class="query-entry">
             <div id="formula"></div>
+            <input
+              id="plain"
+              type="text"
+              aria-label="文本查询"
+              spellcheck="false"
+              autocomplete="off"
+              maxlength="1024"
+              placeholder="例如 sum x^n/n from n=1 to infinity"
+              hidden
+            />
             <button id="clearQuery" class="icon" aria-label="清空输入" title="清空输入" hidden>
               <i data-i="close"></i>
             </button>
@@ -79,10 +90,17 @@
               <i data-i="forward"></i>
             </button>
           </div>
+          <div id="interpretation" hidden></div>
           <div id="queryDock">
+            <div class="entry-mode" role="group" aria-label="输入方式">
+              <button id="typeset" aria-pressed="true">公式</button>
+              <button id="linear" aria-pressed="false">文本</button>
+            </div>
+            <div id="phraseTools" hidden></div>
             <button id="querySource" title="编辑 LaTeX · ⌘/Ctrl L"><i data-i="code"></i>LaTeX</button>
           </div>
         </div>
+        <div id="queryHint" class="entry-hint"></div>
         <div id="queryMessage" role="status" hidden></div>
         <div id="queryResults" aria-live="polite" hidden></div>
         <div id="explore">
@@ -109,6 +127,7 @@
           <button id="append"><i data-i="plus"></i>新表达式</button>
         </div>
         <div id="status" hidden><span></span><button id="stop">取消</button></div>
+        <div id="sheetHint" class="entry-hint"></div>
         <div id="dock">
           <div id="tools"></div>
           <button id="keyboard" class="icon" title="数学键盘" aria-label="数学键盘">

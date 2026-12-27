@@ -10,7 +10,7 @@ from pathlib import Path
 from build import ROOT, stage
 
 CONTROL = """Package: xiancalc
-Version: 0.2.1
+Version: 0.3.0
 Architecture: all
 Maintainer: XianCalc contributors <85860208+KKKKeybird@users.noreply.github.com>
 Section: education
@@ -89,7 +89,7 @@ def package(dest):
     icon = tree / "usr/share/icons/hicolor/scalable/apps/xiancalc.svg"
     icon.parent.mkdir(exist_ok=True, parents=True)
     shutil.copyfile(ROOT / "scripts/xiancalc.svg", icon)
-    artifact = dest / "dist/XianCalc-0.2.1-linux.deb"
+    artifact = dest / "dist/XianCalc-0.3.0-linux.deb"
     artifact.parent.mkdir(exist_ok=True)
     subprocess.run(["dpkg-deb", "--root-owner-group", "--build", tree, artifact], check=True)
     print(artifact)

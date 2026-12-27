@@ -11,7 +11,7 @@ def ask(latex, domain="real"):
     req = {"items": [{"latex": latex, "mode": "query"}], "domain": domain, "query": True}
     answer = w.handle({**req, "action": "calc"})["rows"][0]
     cards = w.handle({**req, "action": "details"})["cards"]
-    return answer, {c["title"]: c["latex"] for c in cards}
+    return answer, {c["title"]: c.get("latex", c.get("text")) for c in cards}
 
 
 @pytest.mark.parametrize(

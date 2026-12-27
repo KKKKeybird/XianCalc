@@ -40,7 +40,7 @@ def test_report_and_partial_sum():
     w = Worksheet()
     request = {"items": [{"latex": EXAMPLE, "mode": "query"}]}
     cards = w.handle({**request, "action": "details"})["cards"]
-    data = {c["title"]: c["latex"] for c in cards}
+    data = {c["title"]: c.get("latex", c.get("text")) for c in cards}
     assert "x^{- k}" in data["部分和"] and r"x \neq 0" in data["部分和"]
     assert "S_{k}=k" in data["公比为 1"]
     assert r"\cup" in data["实数收敛区间"]
@@ -109,3 +109,61 @@ def test_shifted_geometric():
     x = e.var
     assert s.simplify(e.answer.expr - 3 / (5 - x)) == 0
     assert s.And(*e.answer.guards).as_set() == s.Interval.open(-1, 5)
+
+
+@pytest.mark.parametrize(
+    ("term", "lo", "domain", "radius"),
+    [
+        ("x^n/n", 1, s.Interval.Ropen(-1, 1), 1),
+        ("x^n/n^2", 1, s.Interval(-1, 1), 1),
+        ("((x-2)/3)^n/n", 1, s.Interval.Ropen(-1, 5), 3),
+        ("((-x)/2)^n/n", 1, s.Interval.Lopen(-2, 2), 2),
+        ("x^n/(n^2+1)", 1, s.Interval(-1, 1), 1),
+        ("n!*x^n", 0, s.FiniteSet(0), 0),
+        ("x^n/n!", 0, s.S.Reals, s.oo),
+        ("1/n^x", 1, s.Interval.open(1, s.oo), None),
+        ("(-1)^n/n^x", 1, s.Interval.open(0, s.oo), None),
+        ("1/(n^2+x^2)", 1, s.S.Reals, None),
+        ("(x-1)*x^n", 1, s.Interval.Lopen(-1, 1), None),
+        ("x*2^n", 1, s.FiniteSet(0), None),
+    ],
+)
+def test_domain(term, lo, domain, radius):
+    answer = evaluate_line(f"sum({term},n,{lo},oo)", "query", Environment(), 12).answer
+    assert s.And(*answer.guards).as_set().intersect(s.S.Reals) == domain
+    assert answer.series.verdict.radius == radius
+
+
+def test_endpoint_report():
+    cards = Worksheet().handle(
+        {"action": "details", "items": [{"latex": "sum(x^n/n,n,1,oo)", "mode": "query"}]}
+    )["cards"]
+    assert {c["latex"]: c["text"] for c in cards if c["title"] == "边界点"} == {
+        "x = -1": "条件收敛",
+        "x = 1": "发散",
+    }
+    assert any("不一致收敛" in c.get("text", "") for c in cards)
+
+
+def test_extensions_and_fourier():
+    rows = calculate(
+        "f(x)=sum(x^n/(n*(n+1)),n,1,oo)",
+        "f(0)",
+        "f(1)",
+        "f(2)",
+        "g(x)=sum(sin(n*x)/n,n,1,oo)",
+        "g(2*pi)",
+        "g(pi/2)",
+        "h(x)=sum(cos(n*x)/n,n,1,oo)",
+        "h(2*pi)",
+        "h(pi)",
+    )
+    assert rows[1]["exact"] == "0" and rows[2]["exact"] == "1" and "error" in rows[3]
+    assert rows[5]["exact"] == "0" and rows[6]["exact"] == r"\frac{\pi}{4}"
+    assert "error" in rows[8] and rows[9]["approx"].startswith("-0.693")
+
+
+def test_complex_p_and_numeric_series():
+    assert "re" in calculate("sum(1/n^x,n,1,oo)", domain="complex")[0]["guards"]
+    assert "发散" in calculate("sum(1/n,n,1,oo)")[0]["error"]
+    assert "判定收敛性" in calculate("sum(1/(n*log(n)^2),n,2,oo)")[0]["note"]

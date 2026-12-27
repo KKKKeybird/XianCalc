@@ -19,6 +19,15 @@
 
 ![多项式查询报告](docs/report.png)
 
+### 两种输入方式
+
+- **公式**　连续输入 `1/2+1/3`、`x^12+1` 或 `x^-n`。分母和指数里需要加减时写成 `1/(2+3)`、`x^(n+1)`。空格离开当前层，Tab 和 Shift + Tab 在待填位置间跳转。输入 `sum` 后打 `oo` 填入无穷，按 Tab 输入通项。
+- **文本**　点击「文本」，或把一整行纯文本粘贴到空查询框。先核对「解析为」中的公式，按 Enter 计算。可用 `求导 x^3`、`integrate sin(x) from 0 to pi`、`solve x^2 <= 4` 和 `sum x^n/n from n=1 to infinity`。支持固定的中英文写法，自由问句暂不支持。切回「公式」时会保留尚未完成的文本草稿，当前公式不变时可切回继续。
+- **统计和组合**　`mean(1,2,3)`、`median(1,2,3)`、`variance(1,2,3)`、`stdev(1,2,3)` 的输入为有限实数，方差和标准差按总体计算。试试 `gcd(18,24)`、`lcm(18,24)` 或 `6 choose 2`。
+- **不等式**　支持部分单变量实数不等式，保留显式分母带来的限制。多变量、连续比较和一般周期不等式暂不支持。
+
+![文本查询与幂级数收敛域](docs/series.png)
+
 ## 交互工作台
 
 点击顶部「工作台」切换。⌘/Ctrl + 1 和 ⌘/Ctrl + 2 可直接选择两种视图，应用会记住上次的选择。首次打开工作台时会载入一张可编辑的函数示例。
@@ -52,7 +61,7 @@
 
 工作台中可以把它定义为 `f(x)=\sum_{n=1}^\infty x^{-n}`。代入、方程求解和绘图均使用收敛条件。经典查询还会显示公比与部分和。闭式在零点附近的展开是另一个级数，收敛范围与原级数不同。
 
-支持常见等比级数，以及 SymPy 能求出闭式和适用条件的部分函数级数。未求出闭式时保留求和符号。一般函数级数的收敛域、端点和一致收敛性仍需独立判断。
+常见幂级数、p 级数、部分阶乘和三角级数可独立判定收敛性。以 `sum(x^n/n,n,1,oo)` 为例，实数收敛区间为 $[-1,1)$，在 $-1$ 条件收敛，在 $1$ 发散。报告会在能确定时给出端点、收敛半径、判别依据和一致收敛范围。未求出闭式时保留求和符号，无法判定的情形仍需人工检验。
 
 ## 数学约定和边界
 
@@ -77,7 +86,7 @@
 
 - macOS Apple Silicon 用户下载 arm64 ZIP，解压后将 XianCalc.app 移至个人应用程序目录。当前采用临时签名，未经 Apple 公证，系统可能阻止启动。
 - Windows x64 用户解压完整 ZIP，在解压目录内运行 XianCalc.exe，保留同目录的运行时文件。依赖 Microsoft Edge WebView2。
-- 使用 Ubuntu 24.04 等满足依赖的 Linux 发行版时，可在下载目录执行 `sudo apt install ./XianCalc-0.2.0-linux.deb`，再从应用菜单打开弦算。
+- 使用 Ubuntu 24.04 等满足依赖的 Linux 发行版时，可在下载目录执行 `sudo apt install ./XianCalc-0.3.0-linux.deb`，再从应用菜单打开弦算。
 
 实际可用的安装包以 Release 所列文件为准。下载后可用 SHA256SUMS 核对文件完整性。
 
@@ -113,6 +122,8 @@ uv pip install --python "$VENV/bin/python" -r requirements-dev.txt
 XianCalc (弦算) is an offline desktop calculator for symbolic algebra, calculus, matrices and interactive graphs. Type a formula or paste LaTeX. Use a single query for a quick result, or move the expression into a workspace to explore how a parameter changes the answer.
 
 [Download a build](https://github.com/KKKKeybird/XianCalc/releases/latest) · [Report a problem](https://github.com/KKKKeybird/XianCalc/issues) · [MIT license](LICENSE)
+
+Select **文本** (text) to preview a query like `sum x^n/n from n=1 to infinity` or `solve x^2 <= 4`. Press Enter to calculate. The offline parser recognizes a limited set of Chinese and English patterns. In **公式** (formula) mode, use Tab to move between slots, Space to leave a fraction or exponent, and parentheses for grouped expressions such as `x^(n+1)`.
 
 ### Try a moving discontinuity
 

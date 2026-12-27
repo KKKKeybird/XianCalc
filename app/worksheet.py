@@ -78,7 +78,7 @@ def evaluate_line(text, mode, env, digits):
         and is_variable(lhs[2])
     )
     define = (
-        relation
+        relation in ("=", ":=")
         and mode != "equation"
         and (mode == "define" or relation == ":=" or (mode == "auto" and (scalar or function)))
     )
@@ -108,6 +108,37 @@ def evaluate_line(text, mode, env, digits):
         variables = (dif.expr.free_symbols | orig.expr.free_symbols | raw.expr.free_symbols).union(
             *(g.free_symbols for g in dif.guards)
         )
+        if relation not in ("=", ":="):
+            if env.complex or len(variables) > 1 or dif.expr.is_extended_real is False:
+                raise InputError("不等式目前仅支持单变量实数，请检查数域")
+            test = {"<": s.Lt, ">": s.Gt, "<=": s.Le, ">=": s.Ge, "!=": s.Ne}[relation](dif.expr, 0)
+            if not variables:
+                return Entry(
+                    {
+                        "kind": "check",
+                        "text": {s.true: "不等式成立", s.false: "不等式不成立"}.get(
+                            test, "无法确定"
+                        ),
+                    }
+                )
+            var = next(iter(variables))
+            if dif.expr.has(s.sin, s.cos, s.tan, s.cot, s.sec, s.csc):
+                raise InputError("暂不支持周期不等式，请限定区间后单独检验")
+            roots = s.And(test, *dif.guards).as_set()
+            if roots.has(s.ConditionSet):
+                raise InputError("暂时无法确定不等式的解集")
+            return Entry(
+                {
+                    "kind": "inequality",
+                    "exact": tex(var) + r"\in " + tex(roots),
+                    "name": "",
+                    "guards": "",
+                    "approx": "",
+                },
+                None,
+                None,
+                value(roots),
+            )
         if not variables:
             verdict = dif.expr.equals(0)
             return Entry(
@@ -141,14 +172,20 @@ def evaluate_line(text, mode, env, digits):
     )
     if answer.series:
         output["infiniteSum"] = True
-        if answer.series.geometric_criterion and answer.series.condition is not s.true:
+        if (
+            answer.series.verdict or answer.series.geometric_criterion
+        ) and answer.series.condition is not s.true:
             output["convergence"] = True
     if answer.constant and not expr.has(s.Integral):
         output["exact"] += r" + C"
     if expr.has(s.ConditionSet, s.Integral, s.Sum, s.Product, s.Limit, s.Derivative):
         output["note"] = "未完全求出，保留符号形式"
     if answer.series and expr.has(s.Sum):
-        output["note"] = "尚未求出闭式，无法据此判断收敛性"
+        output["note"] = (
+            "尚未求出闭式，已单独判定收敛性"
+            if answer.series.verdict
+            else "尚未求出闭式，收敛性待定"
+        )
     if expr is s.S.EmptySet:
         output["note"] = "当前数域无解"
     free = graph.expr.free_symbols.union(*(g.free_symbols for g in graph.guards))

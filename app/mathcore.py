@@ -241,7 +241,30 @@ class Environment:
         a = numbers[0]
         if any(isinstance(z, s.Set) for z in numbers):
             raise InputError("解集不能直接参与算术运算")
-        if op in {"+", "-", "*", "/", "^", "root"}:
+        if op in ("mean", "median", "variance", "stdev"):
+            if any(
+                not z.is_number or z.is_real is not True or z.is_finite is not True for z in numbers
+            ):
+                raise InputError("统计量请使用逗号分隔的有限实数")
+            if op == "median":
+                ordered = sorted(numbers)
+                middle = len(ordered) // 2
+                result = (ordered[middle] + ordered[(len(ordered) - 1) // 2]) / 2
+            else:
+                result = sum(numbers) / len(numbers)
+                if op != "mean":
+                    result = sum((z - result) ** 2 for z in numbers) / len(numbers)
+                    if op == "stdev":
+                        result = s.sqrt(result)
+        elif op in ("gcd", "lcm"):
+            import math
+
+            if any(not z.is_Integer for z in numbers):
+                raise InputError("请输入以逗号分隔的整数")
+            result = s.Integer((math.gcd if op == "gcd" else math.lcm)(*map(int, numbers)))
+        elif op == "binomial" and len(numbers) == 2:
+            result = s.binomial(bounded_int(a, 0, 4096), bounded_int(numbers[1], 0, 4096))
+        elif op in {"+", "-", "*", "/", "^", "root"}:
             b = numbers[1]
             if op == "+":
                 result = a + b

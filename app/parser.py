@@ -12,7 +12,9 @@ UNARY = set(
 cot sec csc ln log exp abs sqrt floor ceil det inv rank trace transpose
 factor expand simplify factorial re im arg""".split()
 )
-COMMANDS = UNARY | set("diff int sum prod limit lim solve series".split())
+COMMANDS = UNARY | set(
+    "diff int sum prod limit lim solve series gcd lcm binomial mean median variance stdev".split()
+)
 GREEK = set(
     "alpha beta gamma delta epsilon theta lambda mu nu xi rho sigma tau phi psi omega".split()
 )
@@ -47,6 +49,10 @@ ALIASES = {
     "arctan": "atan",
     "le": "<=",
     "ge": ">=",
+    "leq": "<=",
+    "geq": ">=",
+    "neq": "!=",
+    "ne": "!=",
 }
 SYMBOLS = {"pi", "oo"} | GREEK
 WORDS = COMMANDS | SYMBOLS
@@ -54,11 +60,18 @@ CLOSE = {"(": ")", "[": "]", "{": "}"}
 NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)")
 WORD = "|".join(sorted(WORDS | {"infty"}, key=len, reverse=True))
 TOKEN = re.compile(
-    r"\\[a-zA-Z]+|->|:=|" + NUMBER.pattern + "|" + WORD + r"|[a-zA-Z]|[{}()[\]+*/^_=,;:!|'\-]"
+    r"\\[a-zA-Z]+|->|:=|<=|>=|!=|<|>|"
+    + NUMBER.pattern
+    + "|"
+    + WORD
+    + r"|[a-zA-Z]|[{}()[\]+*/^_=,;:!|'\-]"
 )
 TRANS = str.maketrans(
     {
         "×": "*",
+        "≤": "<=",
+        "≥": ">=",
+        "≠": "!=",
         "·": "*",
         "÷": "/",
         "−": "-",
@@ -141,9 +154,9 @@ def split_relation(ts):
             depth += 1
         elif t in CLOSE.values():
             depth -= 1
-        elif t in ("=", ":=") and depth == 0:
+        elif t in ("=", ":=", "<", ">", "<=", ">=", "!=") and depth == 0:
             if split is not None:
-                raise InputError("一行只支持一个等式")
+                raise InputError("请将多个关系式分行输入")
             split = i
         if depth < 0:
             raise InputError("请检查括号")
@@ -152,7 +165,7 @@ def split_relation(ts):
     if split is None:
         return [], "", ts
     if not split or split == len(ts) - 1:
-        raise InputError("请补全等式")
+        raise InputError("请补全关系式")
     return ts[:split], ts[split], ts[split + 1 :]
 
 
@@ -288,7 +301,7 @@ class Parser:
             # d/dx and d^n/dx^n, including MathLive's grouping braces.
             for n in range(1, min(19, len(self.ts) - start + 1)):
                 part = self.ts[start : start + n]
-                if part[-1] != "}":
+                if part[-1] != "}" or part.count("{") != part.count("}"):
                     continue
                 m = re.fullmatch(
                     r"\{d(?:\^\{?(\d+)\}?)?\}\{d([a-zA-Z])(?:\^\{?(\d+)\}?)?\}", "".join(part)

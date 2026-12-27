@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.bridge import Runner  # noqa: E402
+from app.input import preview  # noqa: E402
 
 
 def main():
@@ -26,8 +27,9 @@ def main():
         )
         page.on("pageerror", lambda e: errors.append(str(e)) or print("ERROR", e))
         page.expose_function("compute", runner.request)
+        page.expose_function("interpret", preview)
         page.add_init_script("""window.pywebview={api:{
-            restore:async()=>({doc:JSON.parse(localStorage.getItem('doc')||'null')}),
+            preview:async s=>window.interpret(s),restore:async()=>({doc:JSON.parse(localStorage.getItem('doc')||'null')}),
             preferences:async()=>JSON.parse(localStorage.getItem('prefs')||'{}'),
             save_preferences:async d=>{localStorage.setItem('prefs',JSON.stringify(d))},
             calculate:async r=>{(window.actions??=[]).push(r.action);return window.compute(r)},
@@ -209,6 +211,93 @@ def main():
         assert not page.locator("#viewport").is_visible()
         print(
             "PASS: typing, menus, holes, slider, freeze, precision, help, panes, zoom, narrow layout"
+        )
+
+        page.set_viewport_size({"width": 1160, "height": 840})
+        page.locator("#classicMode").click()
+
+        def reset():
+            page.evaluate("classic.fill('')")
+            page.wait_for_function("document.activeElement===classic.mf")
+            page.wait_for_timeout(80)
+
+        def enter():
+            page.keyboard.press("Enter")
+            page.wait_for_function(
+                "!classic.busy && !document.querySelector('#queryResults').hidden"
+            )
+
+        for keys, expected in [
+            ("1/2+1/3", r"\frac12+\frac13"),
+            ("x^12+1", "x^{12}+1"),
+            ("1/2/3", r"\frac{\frac12}{3}"),
+            ("x^-n+1", "x^{-n}+1"),
+            ("x^2<=4", r"x^2\le4"),
+            ("1/(2+3)", r"\frac{1}{\left(2+3\right)}"),
+        ]:
+            reset()
+            page.keyboard.type(keys, delay=28)
+            assert page.evaluate("classic.latex") == expected, (
+                keys,
+                page.evaluate("classic.latex"),
+            )
+            if keys == "1/2+1/3":
+                enter()
+                assert page.evaluate("classic.row.exact") == r"\frac{5}{6}"
+        reset()
+        page.keyboard.type("x^")
+        page.keyboard.press("Backspace")
+        assert page.evaluate("classic.latex") == "x"
+        page.keyboard.type("+3", delay=35)
+        page.keyboard.press("Control+z")
+        assert page.evaluate("classic.latex") != "x+3"
+        page.keyboard.press("Control+Shift+z")
+        assert page.evaluate("classic.latex") == "x+3"
+        for toolbar in [False, True]:
+            reset()
+            if toolbar:
+                page.get_by_title("求和", exact=True).click()
+                page.get_by_title("无穷", exact=True).click()
+            else:
+                page.keyboard.type("sumoo", delay=52)
+            page.keyboard.press("Tab")
+            page.keyboard.type("x^-n", delay=43)
+            assert page.evaluate("classic.latex") == r"\sum_{n=1}^{\infty}x^{-n}"
+            enter()
+            assert "部分和" in page.locator("#queryResults").inner_text()
+        reset()
+        page.evaluate("""() => {
+          const dt=new DataTransfer();dt.setData('text/plain','sum x^n/n from n=1 to infinity');
+          classic.mf.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));
+        }""")
+        page.wait_for_selector("#interpretation .math")
+        assert page.locator("#plain").is_visible()
+        enter()
+        assert "条件收敛" in page.locator("#queryResults").inner_text()
+        assert "一致收敛" in page.locator("#queryResults").inner_text()
+        page.wait_for_timeout(180)
+        page.screenshot(path=out / "series.png")
+        page.locator("#typeset").click()
+        page.wait_for_function("document.activeElement===classic.mf")
+        enter()
+        assert "条件收敛" in page.locator("#queryResults").inner_text()
+        page.locator("#linear").click()
+        page.locator("#plain").fill("sum(")
+        page.wait_for_selector("#interpretation .error")
+        page.locator("#typeset").click()
+        page.wait_for_function("!classic.plain.enabled")
+        page.locator("#linear").click()
+        assert page.locator("#plain").input_value() == "sum("
+        page.locator("#plain").fill("求导 x^3")
+        enter()
+        assert page.evaluate("classic.row.exact") == "3 x^{2}"
+        page.locator("#plain").fill("x^2 <= 4")
+        enter()
+        assert page.evaluate("classic.row.kind") == "inequality"
+        page.set_viewport_size({"width": 420, "height": 610})
+        assert page.evaluate("document.querySelector('#classic').scrollWidth<=420")
+        print(
+            "PASS: editing, slots, paste, text preview, round trip, series analysis and inequalities"
         )
         browser.close()
     runner.close()

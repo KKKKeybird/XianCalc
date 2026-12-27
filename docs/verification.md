@@ -1,5 +1,11 @@
 # 验收记录
 
+## 0.3.0
+
+- Apple Silicon Mac 上通过 145 项 pytest。覆盖文本解析、单变量实数不等式、统计量、收敛半径、端点、可去奇点、傅里叶级数跳跃点和复数 p 级数。
+- 在 Chromium 中逐键测试分式、多位指数、退格、撤销与重做、键盘与模板求和、粘贴、切换输入方式和未完成草稿。原生窗口自检覆盖文本预览、条件收敛和一致收敛说明。
+- 三个平台各自的构建和原生自检结果见 [Desktop 工作流](https://github.com/KKKKeybird/XianCalc/actions/workflows/desktop.yml)。
+
 ## 0.2.1 本地验证
 
 - Apple Silicon Mac 上 97 项 pytest 通过。新增用例包括负指数等比级数、不同下标、收敛边界、部分和与直接累加对照、对数幂级数、阶乘与无法求闭式的级数。
