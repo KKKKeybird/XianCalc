@@ -1,5 +1,7 @@
 # 弦算 XianCalc
 
+简体中文 · [English guide](#english)
+
 免费开源的离线桌面数学计算器。用键盘书写分式、根号、积分和矩阵，查看精确值、近似值与相关分析。需要连续探索时，可把原式送入支持变量联动的工作台。
 
 [下载安装包](https://github.com/KKKKeybird/XianCalc/releases/latest) · [构建和验证](https://github.com/KKKKeybird/XianCalc/actions/workflows/desktop.yml) · [反馈问题](https://github.com/KKKKeybird/XianCalc/issues) · [MIT 许可](LICENSE)
@@ -97,3 +99,34 @@ uv pip install --python "$VENV/bin/python" -r requirements-dev.txt
 [产品需求](docs/requirements.md) · [架构设计](docs/architecture.md) · [开发计划](docs/roadmap.md) · [测试记录](docs/verification.md) · [MIT 许可](LICENSE)
 
 采用 SymPy、mpmath、MathLive、KaTeX 字体、pywebview 和 PyInstaller。第三方组件保留各自的许可，打包时将许可说明随应用附带。
+
+## English
+
+XianCalc (弦算) is an offline desktop calculator for symbolic algebra, calculus, matrices and interactive graphs. Type a formula or paste LaTeX. Use a single query for a quick result, or move the expression into a workspace to explore how a parameter changes the answer.
+
+[Download a build](https://github.com/KKKKeybird/XianCalc/releases/latest) · [Report a problem](https://github.com/KKKKeybird/XianCalc/issues) · [MIT license](LICENSE)
+
+### Try a moving discontinuity
+
+Open **工作台** (workspace), click the workspace name and choose **示例 · 可去间断点**. At `a = 2` the graph has a hole at (2, 4). Change `a` to 3. Now `f(2) = 5` and the hole moves to (3, 6).
+
+![Interactive workspace with a function and its derivative](docs/preview.png)
+
+For a second example, open a blank workspace and enter each line separately.
+
+```text
+a=3
+f(x)=x^3-ax
+f'(x)
+f(2)
+```
+
+Change the first line to `a=1`. The last result should change from 2 to 6. Press ⌘/Ctrl + 1 for independent queries or ⌘/Ctrl + 2 for the workspace. Try `factor(x^2-1)` or paste `\int_0^1 x^2\,dx` in the LaTeX editor.
+
+### Installation and limits
+
+Check the assets and SHA256SUMS for your release. On Apple Silicon, extract the arm64 ZIP and move XianCalc.app to Applications. The macOS build is ad hoc signed and lacks Apple notarization. On Windows x64, extract the entire ZIP and run XianCalc.exe with WebView2 installed. The Linux DEB uses system Python, GTK and WebKit.
+
+Calculations run locally. Save workspaces as `.xian` files and open only trusted files. The default domain is real and angles use radians. The editor accepts a subset of LaTeX. Sampled plots can miss discontinuities. Check domains, singularities and parameter conditions independently.
+
+[Back to the Chinese guide](#弦算-xiancalc)
