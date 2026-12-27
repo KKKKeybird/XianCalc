@@ -1,0 +1,85 @@
+name: Publish XianCalc 0.5.0
+on:
+  push:
+    branches: [release/0.5.0-i18n]
+    paths: [.github/workflows/publish-0.5.0.yml]
+permissions: {}
+jobs:
+  release:
+    name: Verify and publish tested XianCalc installers
+    if: >-
+      github.repository == 'KKKKeybird/XianCalc' &&
+      github.event.before == 'bc05bc33cf100cc7b122e8ca69e56babb5f778e3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Collect tested installers and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: '52138945431'
+          RELEASE_SHA: 'bc05bc33cf100cc7b122e8ca69e56babb5f778e3'
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_ID" | jq -e --arg sha "$RELEASE_SHA" '
+            .head_sha == $sha and .head_branch == "main" and .event == "push" and
+            .workflow_id == 469050601 and .conclusion == "success"'
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$RELEASE_SHA"
+          gh run download "$BUILD_ID" --name XianCalc-macOS --dir dist
+          gh run download "$BUILD_ID" --name XianCalc-Windows --dir dist
+          gh run download "$BUILD_ID" --name XianCalc-Linux --dir dist
+          cd dist
+          files=(XianCalc-0.5.0-macOS-arm64.zip XianCalc-0.5.0-Windows-x64.zip XianCalc-0.5.0-linux.deb)
+          for file in "${files[@]}"; do test -s "$file"; done
+          test "$(dpkg-deb -f "${files[2]}" Version)" = 0.5.0
+          python3 - <<'PYTHON'
+          import plistlib
+          import zipfile
+
+          for platform in ["macOS-arm64", "Windows-x64"]:
+              with zipfile.ZipFile(f"XianCalc-0.5.0-{platform}.zip") as archive:
+                  assert archive.testzip() is None
+                  if platform == "macOS-arm64":
+                      info = plistlib.loads(archive.read("XianCalc.app/Contents/Info.plist"))
+                      assert info["CFBundleShortVersionString"] == "0.5.0"
+                      assert info["CFBundleVersion"] == "6"
+                  else:
+                      assert any(n.replace(chr(92), "/").endswith("/XianCalc.exe") for n in archive.namelist())
+          PYTHON
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          cat > notes.md <<'NOTES'
+          ### 中英文界面切换
+
+          点击右上角的 **EN** 或 **中文** 切换语言。经典查询与工作台共用本机偏好，切换时保留草稿、公式选区和已有计算结果。原生菜单下次启动时更新。
+
+          两种界面都能离线处理中文和英文数学指令。在「文本」模式试试 `求导 x^3` 或 `differentiate x^3`。旧工作区和查询历史可以继续使用。
+
+          ### Chinese and English UI
+
+          Click **EN** or **中文** in the top bar. Classic and Workspace share the setting. Drafts, selections and results stay in place. Native menus update on the next launch. Both languages support offline math queries in English and Chinese.
+
+          ### 安装 / Installation
+
+          - **macOS Apple Silicon** — 解压后将 XianCalc.app 移入「应用程序」。Move XianCalc.app to Applications. Ad hoc signed, not notarized.
+          - **Windows x64** — 完整解压后运行 XianCalc.exe。Extract the entire ZIP and run XianCalc.exe. Unsigned, requires WebView2.
+          - **Ubuntu 24.04** — `sudo apt install ./XianCalc-0.5.0-linux.deb`
+
+          [版本差异 / Changes](https://github.com/KKKKeybird/XianCalc/compare/v0.4.0...v0.5.0)
+          NOTES
+          echo "[构建与自检 / Build and tests]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$BUILD_ID)" >> notes.md
+          gh release create v0.5.0 "${files[@]}" SHA256SUMS --target "$RELEASE_SHA" \
+            --title '弦算 XianCalc v0.5.0 · 中英文界面切换 / Chinese and English UI' \
+            --notes-file notes.md
+          gh api "repos/$GH_REPO/releases/tags/v0.5.0" > ../published.json
+          jq -e '.draft == false and .prerelease == false and (.assets | length) == 4' ../published.json
+          for file in "${files[@]}" SHA256SUMS; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg file "$file" --arg digest "$digest" '
+              any(.assets[]; .name == $file and .state == "uploaded" and .digest == $digest)' ../published.json
+          done
+          test "$(gh api "repos/$GH_REPO/commits/v0.5.0" --jq .sha)" = "$RELEASE_SHA"
+          jq -r .html_url ../published.json
