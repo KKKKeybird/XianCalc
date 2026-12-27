@@ -1015,6 +1015,12 @@ if (window.pywebview?.api) init();
 else window.addEventListener('pywebviewready', init, { once: true });
 
 window.xianTestState = () => ({
+  geometric:
+    !!$('.query-conditions')?.innerText.includes('收敛条件') && $('#queryResults').innerText.includes('部分和'),
+  powerSeries:
+    !!$('#interpretation .math') &&
+    $('#queryResults').innerText.includes('条件收敛') &&
+    $('#queryResults').innerText.includes('一致收敛'),
   classicReady: !!classic && classic.visible && $$('.sample').length === 6,
   report: !!classic && !classic.busy && !$('#queryResults').hidden && $$('.result-pod').length >= 5,
   ready: !dirty && !!doc && cards.length >= 2 && plot.curves.length > 0 && saved,

@@ -99,8 +99,9 @@ def run():
                 time.sleep(0.1)
             else:
                 raise AssertionError("conditional geometric series report did not complete")
-            assert window.evaluate_js("""document.querySelector('.query-conditions').innerText.includes('收敛条件') &&
-                document.querySelector('#queryResults').innerText.includes('部分和')""")
+            # GTK passes the script character count to an API expecting UTF-8 bytes.
+            # Keep localized assertions in the page so injected code stays ASCII.
+            assert window.evaluate_js("window.xianTestState().geometric")
             window.evaluate_js("""(() => {
                 document.getElementById('linear').click();
                 const field=document.getElementById('plain');
@@ -109,9 +110,7 @@ def run():
                 document.getElementById('submitQuery').click();
             })()""")
             for _ in range(110):
-                if window.evaluate_js("""!!document.querySelector('#interpretation .math') &&
-                    document.getElementById('queryResults').innerText.includes('条件收敛') &&
-                    document.getElementById('queryResults').innerText.includes('一致收敛')"""):
+                if window.evaluate_js("window.xianTestState().powerSeries"):
                     break
                 time.sleep(0.1)
             else:
