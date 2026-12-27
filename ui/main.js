@@ -6,7 +6,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const make = (tag, cls = '', text = '') => {
   const el = document.createElement(tag);
   el.className = cls;
-  el.textContent = text;
+  setText(el, text);
   return el;
 };
 const paths = {
@@ -77,7 +77,7 @@ function math(latex) {
 let toastTimer;
 function toast(text) {
   clearTimeout(toastTimer);
-  $('#toast').textContent = text;
+  setText($('#toast'), text);
   $('#toast').hidden = false;
   toastTimer = setTimeout(() => ($('#toast').hidden = true), 2600);
 }
@@ -113,7 +113,7 @@ function popup(anchor, options) {
 document.addEventListener('pointerdown', (e) => {
   if (!$('#popover').contains(e.target)) $('#popover').hidden = true;
 });
-function modal(title, body, confirm, yes = '确定') {
+function modal(title, body, confirm, yes = tr('ok')) {
   const d = $('#dialog'),
     box = $('#inside');
   const head = make('div', 'modal-head');
@@ -121,11 +121,12 @@ function modal(title, body, confirm, yes = '确定') {
     make('h2', '', title),
     btn('', () => d.close(), 'close', 'icon'),
   );
+  tooltip(head.querySelector('button'), tr('close'));
   box.replaceChildren(head, body);
   if (confirm) {
     const controls = make('div', 'controls');
     controls.append(
-      btn('取消', () => d.close()),
+      btn(tr('cancel'), () => d.close()),
       btn(
         yes,
         () => {
@@ -147,11 +148,20 @@ function item(latex = '', extras = {}) {
   return { latex, mode: 'auto', ...extras };
 }
 function blank() {
-  return { name: '未命名工作区', version: 1, digits: 12, domain: 'real', active: 0, items: [item()] };
+  return {
+    name: t('untitled'),
+    template: 'untitled',
+    version: 1,
+    digits: 12,
+    domain: 'real',
+    active: 0,
+    items: [item()],
+  };
 }
 function demo(hole = false) {
   const d = blank();
-  d.name = hole ? '可去间断点' : '函数探索';
+  d.template = hole ? 'discontinuity' : 'exploration';
+  d.name = t(d.template);
   d.active = 1;
   d.items = [
     item(hole ? 'a=2' : 'a=3', { slider: true }),
@@ -184,37 +194,50 @@ let debounce,
 const current = () => doc.items[doc.active];
 const output = () => results[doc.active] || {};
 const color = (i) => palette[doc.items[i]?.color ?? i % palette.length];
+function workspaceName() {
+  return ['untitled', 'exploration', 'discontinuity'].includes(doc.template)
+    ? t(doc.template)
+    : doc.name;
+}
 function title() {
-  $('#title').textContent = doc.name;
+  setText($('#title'), workspaceName);
   const target = classic.visible ? classic.settings : doc;
-  $('#domain').textContent = target.domain === 'real' ? '实数' : '复数';
-  $('#digits').textContent = target.digits + ' 位';
+  setText($('#domain'), tr(target.domain));
+  setText($('#digits'), tr('digits', target.digits));
+}
+function showSaved() {
+  setText($('#saveState'), tr('saved'));
+  $('#saveState').prepend(icon('check'));
 }
 function persist() {
   saved = false;
   revision++;
   clearTimeout(saving);
-  $('#saveState').textContent = '保存中';
+  setText($('#saveState'), tr('saving'));
   const rev = revision;
   saving = setTimeout(async () => {
     try {
       await api.autosave(doc, rev);
       if (rev === revision) {
         saved = true;
-        $('#saveState').replaceChildren(icon('check'), '已保存');
+        showSaved();
       }
     } catch {
-      $('#saveState').textContent = '未保存';
+      setText($('#saveState'), tr('unsaved'));
     }
   }, 150);
 }
 function setDoc(d, saveDoc = true) {
   doc = d;
-  doc.active = Math.max(0, Math.min(doc.items.length - 1, Number.isInteger(d.active) ? d.active : 0));
+  doc.active = Math.max(
+    0,
+    Math.min(doc.items.length - 1, Number.isInteger(d.active) ? d.active : 0),
+  );
   results = [];
   cards = [];
   plot.curves = [];
-  plot.view = d.name === '可去间断点' ? { x: 0, y: 1.5, span: 14 } : { x: 0, y: 0, span: 11 };
+  plot.view =
+    d.template === 'discontinuity' ? { x: 0, y: 1.5, span: 14 } : { x: 0, y: 0, span: 11 };
   plot.draw();
   title();
   renderRows();
@@ -231,14 +254,14 @@ function schedule(wait = 180, saveDoc = true) {
   analyzing = false;
   document.body.classList.add('pending-view');
   if (saveDoc) persist();
-  else if (saved) $('#saveState').replaceChildren(icon('check'), '已保存');
+  else if (saved) showSaved();
   $('#sheet').classList.add('pending');
   debounce = setTimeout(calculate, wait);
 }
 function status(message = '', cancel = true) {
   $('#status').hidden = !message;
-  $('#status span').textContent = message;
-  $('#stop').textContent = cancel ? '取消' : '重试';
+  setText($('#status span'), message);
+  setText($('#stop'), tr(cancel ? 'cancel' : 'retry'));
   $('#stop').onclick = () => {
     if (!cancel) {
       schedule(0);
@@ -248,7 +271,7 @@ function status(message = '', cancel = true) {
     generation++;
     running = false;
     dirty = true;
-    status('已取消计算', false);
+    status(tr('cancelled'), false);
   };
 }
 function request(action, options = {}) {
@@ -261,20 +284,20 @@ function request(action, options = {}) {
       domain: doc.domain,
       ...options,
     })
-    .catch(() => ({ error: '无法连接计算进程' }));
+    .catch(() => ({ error: tr('connectionFailed') }));
 }
 async function calculate() {
   const id = generation;
   running = true;
   const spin = setTimeout(() => {
-    if (id === generation) status('正在计算…');
+    if (id === generation) status(tr('calculating'));
   }, 450);
   const reply = await request('calc');
   clearTimeout(spin);
   if (id !== generation) return;
   running = false;
   if (!reply.rows) {
-    status(reply.error || '已取消计算', false);
+    status(resultText(reply, 'error') || tr('cancelled'), false);
     return;
   }
   status();
@@ -300,10 +323,12 @@ async function analyze() {
   if (id !== analysisId) return;
   analyzing = false;
   cards = reply.cards || [];
-  renderAnalysis(reply.error || (!cards.length ? '未能求出更多结果' : ''));
+  renderAnalysis(resultText(reply, 'error') || (!cards.length ? tr('noAnalysis') : ''));
 }
 function plotted() {
-  const indices = results.map((r, i) => (r.axis && doc.items[i]?.pinned ? i : -1)).filter((i) => i >= 0);
+  const indices = results
+    .map((r, i) => (r.axis && doc.items[i]?.pinned ? i : -1))
+    .filter((i) => i >= 0);
   if (output().axis && !current().hidden && !indices.includes(doc.active)) indices.push(doc.active);
   return indices.slice(0, 10);
 }
@@ -328,7 +353,7 @@ async function updateGraph() {
   const hint = $('#plotHint');
   hint.hidden = !!indices.length;
   if (!indices.length) {
-    hint.textContent = '输入含 x 的表达式即可绘图';
+    setText(hint, tr('plotHint'));
     plot.curves = [];
     plot.draw();
     return;
@@ -338,7 +363,7 @@ async function updateGraph() {
   plot.curves = (reply.curves || []).map((c) => ({ ...c, color: color(c.index) }));
   if (!plot.curves.length) {
     hint.hidden = false;
-    hint.textContent = reply.error || '当前表达式无法绘图';
+    setText(hint, resultText(reply, 'error') || tr('noPlot'));
   }
   plot.draw();
 }
@@ -357,7 +382,7 @@ function focusRow(i) {
   fields[i].row.scrollIntoView({ block: 'nearest' });
 }
 function add(latex = '', after = doc.items.length - 1) {
-  if (doc.items.length >= 80) return toast('已达 80 行上限');
+  if (doc.items.length >= 80) return toast(tr('rowLimit'));
   doc.items.splice(after + 1, 0, item(latex));
   doc.active = after + 1;
   renderRows();
@@ -404,7 +429,7 @@ function renderRows() {
         r.hidden = !r.pinned;
         if (r.pinned && plotted().length === 10 && !plotted().includes(i)) {
           r.pinned = false;
-          return toast('最多同时绘制 10 条曲线');
+          return toast(tr('curveLimit'));
         }
         updateGraph();
         paintDots();
@@ -418,8 +443,8 @@ function renderRows() {
     side.append(index, dot);
     const center = make('div', 'center');
     const mf = new MathfieldElement();
-    mf.setAttribute('aria-label', '表达式 ' + (i + 1));
-    mf.setAttribute('placeholder', '\\text{输入数学表达式…}');
+    attr(mf, 'aria-label', tr('expression', i + 1));
+    attr(mf, 'placeholder', () => '\\text{' + t('placeholder') + '}');
     mf.setValue(r.latex, { silenceNotifications: true });
     const answer = make('div', 'answer'),
       slider = make('div', 'slider');
@@ -433,8 +458,8 @@ function renderRows() {
       'more',
       'icon more',
     );
-    more.title = '表达式操作';
-    more.setAttribute('aria-label', '第 ' + (i + 1) + ' 行操作');
+    attr(more, 'title', tr('rowMenu'));
+    attr(more, 'aria-label', tr('rowActions', i + 1));
     center.append(mf, answer, slider);
     row.append(side, center, more);
     configureField(mf);
@@ -475,7 +500,7 @@ function paintDots() {
     dot.hidden = !results[i]?.axis;
     dot.style.setProperty('--curve', color(i));
     dot.classList.toggle('on', shown.includes(i));
-    dot.title = shown.includes(i) ? '隐藏曲线' : '显示曲线';
+    tooltip(dot, tr(shown.includes(i) ? 'hideCurve' : 'showCurve'));
   });
 }
 function showResult(r, i) {
@@ -485,10 +510,10 @@ function showResult(r, i) {
   if (r.error)
     answer.append(
       d.latex.includes('\\placeholder')
-        ? make('span', 'note', '请填完空位')
-        : make('span', 'error', r.error),
+        ? make('span', 'note', tr('fillSlots'))
+        : make('span', 'error', resultText(r, 'error')),
     );
-  else if (r.text) answer.append(make('span', 'note', r.text));
+  else if (r.text) answer.append(make('span', 'note', resultText(r, 'text')));
   else if (r.exact) {
     const redundant =
       (r.kind === 'variable' || r.kind === 'function') &&
@@ -503,13 +528,13 @@ function showResult(r, i) {
         null,
         'answer-value',
       );
-      b.title = '复制结果 LaTeX';
+      attr(b, 'title', tr('copyResultLatex'));
       b.append(math((r.kind === 'equation' ? '' : '=\\;') + r.exact));
       answer.append(b);
     }
     if (r.approx) answer.append(math('\\approx\\;' + r.approx));
     if (r.guards) answer.append(math(r.guards));
-    if (r.note) answer.append(make('span', 'note', r.note));
+    if (r.note) answer.append(make('span', 'note', resultText(r, 'note')));
   }
   if (d.snapshot) {
     const badge = btn(
@@ -522,7 +547,7 @@ function showResult(r, i) {
       'lock',
       'snapshot',
     );
-    badge.title = '移除冻结副本';
+    attr(badge, 'title', tr('removeSnapshot'));
     badge.append(math(d.snapshot));
     answer.append(badge);
   }
@@ -572,9 +597,9 @@ function showResult(r, i) {
 async function copy(text) {
   try {
     await api.copy(text);
-    toast('已复制 LaTeX');
+    toast(tr('copied'));
   } catch {
-    toast('无法访问剪贴板，请手动复制');
+    toast(tr('copyFailed'));
   }
 }
 function rowMenu(anchor, i) {
@@ -585,13 +610,13 @@ function rowMenu(anchor, i) {
     schedule(0);
   };
   const opts = [
-    ['编辑 LaTeX', 'code', source],
-    ['复制公式', 'copy', () => copy(r.latex)],
+    [tr('editLatex'), 'code', source],
+    [tr('copyFormula'), 'copy', () => copy(r.latex)],
   ];
   if (v.exact && !dirty) {
-    opts.push(['复制结果', 'copy', () => copy(v.exact)]);
+    opts.push([tr('copyResult'), 'copy', () => copy(v.exact)]);
     opts.push([
-      r.snapshot ? '移除冻结副本' : '冻结结果副本',
+      r.snapshot ? tr('removeSnapshot') : tr('snapshot'),
       'lock',
       () => {
         if (r.snapshot) delete r.snapshot;
@@ -606,17 +631,25 @@ function rowMenu(anchor, i) {
       expr = v.kind === 'function' ? v.label : v.kind === 'variable' ? v.label : r.latex;
     opts.push(
       null,
-      ['求导', 'analytic', () => add('\\frac{d}{d' + x + '}\\left(' + expr + '\\right)', i)],
-      ['不定积分', 'calc', () => add('\\int \\left(' + expr + '\\right)\\,d' + x, i)],
-      ['求零点', 'plot', () => add('\\operatorname{solve}\\left(' + expr + ',' + x + '\\right)', i)],
+      [
+        tr('differentiate'),
+        'analytic',
+        () => add('\\frac{d}{d' + x + '}\\left(' + expr + '\\right)', i),
+      ],
+      [tr('indefiniteIntegral'), 'calc', () => add('\\int \\left(' + expr + '\\right)\\,d' + x, i)],
+      [
+        tr('findZeros'),
+        'plot',
+        () => add('\\operatorname{solve}\\left(' + expr + ',' + x + '\\right)', i),
+      ],
     );
   }
   if (r.latex.includes('=') || r.latex.includes('\\coloneq')) {
     opts.push(null);
     for (const [id, label] of [
-      ['auto', '自动识别'],
-      ['define', '作为定义'],
-      ['equation', '作为方程'],
+      ['auto', tr('auto')],
+      ['define', tr('define')],
+      ['equation', tr('asEquation')],
     ]) {
       opts.push([label, r.mode === id ? 'check' : null, () => mode(id)]);
     }
@@ -631,7 +664,7 @@ function rowMenu(anchor, i) {
     )
   ) {
     opts.push([
-      r.slider ? '隐藏滑块' : '显示滑块',
+      r.slider ? tr('hideSlider') : tr('showSlider'),
       'vars',
       () => {
         r.slider = !r.slider;
@@ -642,8 +675,8 @@ function rowMenu(anchor, i) {
   }
   opts.push(
     null,
-    ['在下方插入', 'plus', () => add('', i)],
-    ['删除此行', 'trash', () => remove(i), 'danger'],
+    [tr('insertBelow'), 'plus', () => add('', i)],
+    [tr('deleteRow'), 'trash', () => remove(i), 'danger'],
   );
   popup(anchor, opts);
 }
@@ -657,7 +690,7 @@ function source() {
     schedule(0);
   });
 }
-function editLatex(initial, apply, label = '应用') {
+function editLatex(initial, apply, label = tr('apply')) {
   const area = make('textarea');
   area.spellcheck = false;
   area.value = initial;
@@ -665,13 +698,15 @@ function editLatex(initial, apply, label = '应用') {
   area.placeholder = '\\frac{x^2-1}{x-1}';
   area.maxLength = 1024;
   modal(
-    '编辑 LaTeX',
+    tr('editLatex'),
     area,
     () => {
       if (
-        /\\(?:html|href|url|style|class|include|css|require|unicode|def|newcommand)/i.test(area.value)
+        /\\(?:html|href|url|style|class|include|css|require|unicode|def|newcommand)/i.test(
+          area.value,
+        )
       ) {
-        area.setCustomValidity('不支持此命令');
+        area.setCustomValidity(t('unsupported'));
         area.reportValidity();
         return false;
       }
@@ -696,40 +731,51 @@ function renderAnalysis(message = '') {
   const r = output();
   if (r.exact) {
     const label = make('div', 'featured');
-    label.append(make('small', '', '当前表达式'), math(current().latex));
+    label.append(make('small', '', tr('currentExpression')), math(current().latex));
     pane.append(label);
-    if (r.guards) pane.append(card(r.convergence ? '收敛条件' : '成立条件', r.guards));
+    if (r.guards)
+      pane.append(card(r.convergence ? tr('convergenceConditions') : tr('conditions'), r.guards));
   }
   if (r.infiniteSum) {
-    summary.append(card('无穷和', r.exact));
-    pane.append(card('无穷和', r.exact));
-    if (r.guards) summary.append(card(r.convergence ? '收敛条件' : '成立条件', r.guards));
-    else if (r.approx) summary.append(card('数值近似', r.approx));
-    for (const c of cards) pane.append(card(c.title, c.latex, true, c.text));
+    summary.append(card(tr('infiniteSum'), r.exact));
+    pane.append(card(tr('infiniteSum'), r.exact));
+    if (r.guards)
+      summary.append(
+        card(r.convergence ? tr('convergenceConditions') : tr('conditions'), r.guards),
+      );
+    else if (r.approx) summary.append(card(tr('approximation'), r.approx));
+    for (const c of cards)
+      pane.append(card(resultText(c, 'title'), c.latex, true, resultText(c, 'text')));
   } else if (r.axis) {
-    const names = ['零点', '驻点横坐标', '一阶导数', '二阶导数', '实数连续区间'];
-    const picks = names
-      .map((t) => cards.find((c) => c.title === t))
+    const ids = ['zeros', 'stationary', 'firstDerivative', 'secondDerivative', 'continuity'];
+    const picks = ids
+      .map((id) => cards.find((c) => c.titleId === id))
       .filter(Boolean)
       .slice(0, 2);
-    if (picks.length) summary.append(...picks.map((c) => card(c.title, c.latex)));
-    for (const c of cards) pane.append(card(c.title, c.latex, true, c.text));
+    if (picks.length) summary.append(...picks.map((c) => card(resultText(c, 'title'), c.latex)));
+    for (const c of cards)
+      pane.append(card(resultText(c, 'title'), c.latex, true, resultText(c, 'text')));
   } else if (r.exact) {
-    const title = r.numeric ? '数值近似' : '精确结果';
+    const title = r.numeric ? tr('approximation') : tr('exact');
     summary.append(card(title, r.exact));
     pane.append(card(title, r.exact));
-    for (const c of cards) pane.append(card(c.title, c.latex, true, c.text));
+    for (const c of cards)
+      pane.append(card(resultText(c, 'title'), c.latex, true, resultText(c, 'text')));
     if (r.approx) {
-      summary.append(card('数值近似', r.approx));
-      pane.append(card('数值近似', r.approx));
+      summary.append(card(tr('approximation'), r.approx));
+      pane.append(card(tr('approximation'), r.approx));
     }
   }
   if (!summary.children.length) {
-    const msg = message || r.error || r.text || (r.axis ? '正在分析…' : '选择表达式查看结果');
+    const msg =
+      message ||
+      resultText(r, 'error') ||
+      resultText(r, 'text') ||
+      (r.axis ? tr('analyzing') : tr('selectExpression'));
     pane.append(make('p', 'hint', msg));
     summary.append(make('p', 'hint', msg));
   }
-  $('#preview h3').textContent = r.axis ? '函数分析' : '计算结果';
+  setText($('#preview h3'), tr(r.axis ? 'functionAnalysis' : 'calculationResult'));
 }
 function card(name, latex, insert = false, text) {
   const box = make('div', 'card');
@@ -738,7 +784,7 @@ function card(name, latex, insert = false, text) {
   if (text) box.append(make('span', 'analysis-note', text));
   if (insert && latex) {
     const b = btn('', () => copy(latex), 'copy', 'icon');
-    b.title = '复制 LaTeX';
+    tooltip(b, tr('copyLatex'));
     box.append(b);
   }
   return box;
@@ -750,11 +796,11 @@ function vars() {
   results.forEach((r, i) => {
     if (r.label) found.set(r.name, i);
   });
-  if (!found.size) pane.append(make('p', 'hint', '输入 a=2 或 f(x)=x² 来定义变量和函数。'));
+  if (!found.size) pane.append(make('p', 'hint', tr('defineHint')));
   for (const i of found.values()) {
     const r = results[i],
       b = btn('', () => focusRow(i), null, 'var');
-    b.append(math(r.label + '=' + r.exact), make('small', '', '第 ' + (i + 1) + ' 行'), icon('right'));
+    b.append(math(r.label + '=' + r.exact), make('small', '', tr('row', i + 1)), icon('right'));
     pane.append(b);
   }
 }
@@ -767,19 +813,20 @@ function tab(id) {
 function replaceDoc(d) {
   if (doc.items.some((r) => r.latex.trim() || r.snapshot)) {
     modal(
-      '切换工作区',
-      make('p', '', '当前内容将被替换。需要保留的话，请先将当前工作区另存为文件。'),
+      tr('switchWorkspace'),
+      make('p', '', tr('replaceWarning')),
       () => setDoc(d),
-      '继续',
+      tr('continue'),
     );
   } else setDoc(d);
 }
 function rename() {
   const field = make('input', 'text');
-  field.value = doc.name;
+  field.value = workspaceName();
   field.maxLength = 64;
-  modal('重命名工作区', field, () => {
-    doc.name = field.value.trim() || '未命名工作区';
+  modal(tr('renameWorkspace'), field, () => {
+    delete doc.template;
+    doc.name = field.value.trim() || t('untitled');
     title();
     persist();
   });
@@ -788,17 +835,18 @@ function rename() {
 }
 async function save() {
   try {
-    if (await api.save(doc)) toast('工作区已保存到文件');
+    const file = { ...doc, name: workspaceName() };
+    if (await api.save(file, language)) toast(tr('fileSaved'));
   } catch {
-    toast('保存失败，请检查文件权限或公式长度');
+    toast(tr('saveFailed'));
   }
 }
 async function load() {
   try {
-    const d = await api.load();
+    const d = await api.load(language);
     if (d) replaceDoc(d);
   } catch {
-    toast('文件无效或版本不兼容');
+    toast(tr('invalidFile'));
   }
 }
 function prefs() {
@@ -806,7 +854,7 @@ function prefs() {
   const box = make('div', 'settings');
   const domain = make('select'),
     digits = make('input');
-  domain.append(new Option('实数 ℝ', 'real'), new Option('复数 ℂ', 'complex'));
+  domain.append(new Option(t('realOption'), 'real'), new Option(t('complexOption'), 'complex'));
   domain.value = target.domain;
   digits.type = 'number';
   digits.value = target.digits;
@@ -814,24 +862,16 @@ function prefs() {
   digits.max = 100;
   digits.required = true;
   for (const [label, control] of [
-    ['默认变量和方程数域', domain],
-    ['近似值有效数字', digits],
+    [tr('domainSetting'), domain],
+    [tr('digitsSetting'), digits],
   ]) {
     const line = make('label', '', label);
     line.append(control);
     box.append(line);
   }
-  box.append(
-    make(
-      'p',
-      'hint',
-      classic.visible
-        ? '查询使用弧度。此处的设置只影响经典查询。'
-        : '使用弧度。切换数域会重新计算所有表达式，图像仅展示实值部分。',
-    ),
-  );
+  box.append(make('p', 'hint', classic.visible ? tr('classicSettings') : tr('workspaceSettings')));
   modal(
-    '数学环境',
+    tr('settings'),
     box,
     () => {
       if (!digits.reportValidity()) return false;
@@ -841,54 +881,39 @@ function prefs() {
       title();
       schedule(0);
     },
-    '应用',
+    tr('apply'),
   );
 }
 function help() {
   const box = make('div', 'help');
-  box.append(
-    make(
-      'p',
-      '',
-      classic.visible
-        ? '按 Enter 提交单次查询。空格或右箭头离开当前层，Tab 跳至下一个空位。分母与指数内的加减请用括号。Esc 取消计算。经典查询不会读取工作台中的变量。可用 ⌘/Ctrl + 1 或 2 切换视图。'
-        : '按 Enter 进入下一行，Shift + Enter 插入一行。点彩色圆点切换曲线，点行末菜单可添加滑块、切换等号含义或冻结结果副本。',
-    ),
-  );
-  if (classic.visible)
-    box.append(
-      make(
-        'p',
-        'hint',
-        '切到「文本」可输入 sum x^n/n from n=1 to infinity、求导 x^3、solve x^2 <= 4、6 choose 2、gcd(18,24)。mean、median、variance 和 stdev 接受逗号分隔的数字，方差和标准差按总体计算。',
-      ),
-    );
-  box.append(make('h3', '', classic.visible ? '点击示例直接计算' : '点击示例，插入当前行下方'));
+  box.append(make('p', '', classic.visible ? tr('classicHelp') : tr('workspaceHelp')));
+  if (classic.visible) box.append(make('p', 'hint', tr('textHelp')));
+  box.append(make('h3', '', classic.visible ? tr('calculateExample') : tr('insertExample')));
   const examples = [
-    ['高阶导数', '\\frac{d^2}{dx^2}\\sin(x)'],
-    ['定积分', '\\int_0^1 x^2\\,dx'],
-    ['极限', '\\lim_{x\\to 0}\\frac{\\sin(x)}{x}'],
-    ['函数级数', '\\sum_{n=1}^{+\\infty}x^{-n}'],
-    ['级数', '\\sum_{n=1}^{\\infty}\\frac{1}{n^2}'],
-    ['方程', 'x^2-5x+6=0'],
-    ['幂级数与端点', '\\sum_{n=1}^{\\infty}\\frac{x^n}{n}'],
-    ['不等式', 'x^2\\le 4'],
-    ['行列式', '\\operatorname{det}([1,2;3,4])'],
-    ['展开', '\\operatorname{expand}((x+1)^3)'],
-    ['因式分解', '\\operatorname{factor}(x^2-1)'],
-    ['数值近似', '\\frac{\\pi}{7}'],
-    ['方程组', '\\begin{cases}x+y=3\\\\x-y=1\\end{cases}'],
-    ['微分方程', "\\begin{cases}y''(x)+y(x)=0\\\\y(0)=1\\\\y'(0)=0\\end{cases}"],
-    ['连写不等式', '-1<2x+1\\le 5'],
-    ['混合偏导数', '\\operatorname{partial}(x^2y,x,y)'],
-    ['梯度', '\\operatorname{grad}(x^2+y^2,x,y)'],
-    ['特征值', '\\operatorname{eigenvalues}([2,1;1,2])'],
-    ['数值求根', '\\operatorname{nsolve}(\\cos(x)-x,x,1)'],
-    ['数值积分', '\\operatorname{nint}(\\sin(\\cos(x)),x,0,1)'],
-    ['区间最大值', '\\operatorname{maximize}(x(1-x),x,0,1)'],
-    ['拉普拉斯变换', '\\operatorname{laplace}(\\sin(t),t,s)'],
-    ['二项分布', '\\operatorname{binomcdf}(10,0.5,3)'],
-    ['泰勒展开', '\\operatorname{series}(\\sin(x),x,0,6)'],
+    [tr('higherDerivative'), '\\frac{d^2}{dx^2}\\sin(x)'],
+    [tr('definiteIntegral'), '\\int_0^1 x^2\\,dx'],
+    [tr('limit'), '\\lim_{x\\to 0}\\frac{\\sin(x)}{x}'],
+    [tr('functionSeries'), '\\sum_{n=1}^{+\\infty}x^{-n}'],
+    [tr('series'), '\\sum_{n=1}^{\\infty}\\frac{1}{n^2}'],
+    [tr('equation'), 'x^2-5x+6=0'],
+    [tr('endpoints'), '\\sum_{n=1}^{\\infty}\\frac{x^n}{n}'],
+    [tr('inequality'), 'x^2\\le 4'],
+    [tr('determinant'), '\\operatorname{det}([1,2;3,4])'],
+    [tr('expand'), '\\operatorname{expand}((x+1)^3)'],
+    [tr('factor'), '\\operatorname{factor}(x^2-1)'],
+    [tr('approximation'), '\\frac{\\pi}{7}'],
+    [tr('system'), '\\begin{cases}x+y=3\\\\x-y=1\\end{cases}'],
+    [tr('ode'), "\\begin{cases}y''(x)+y(x)=0\\\\y(0)=1\\\\y'(0)=0\\end{cases}"],
+    [tr('chain'), '-1<2x+1\\le 5'],
+    [tr('mixed'), '\\operatorname{partial}(x^2y,x,y)'],
+    [tr('gradient'), '\\operatorname{grad}(x^2+y^2,x,y)'],
+    [tr('eigenvalues'), '\\operatorname{eigenvalues}([2,1;1,2])'],
+    [tr('findRoot'), '\\operatorname{nsolve}(\\cos(x)-x,x,1)'],
+    [tr('numericIntegral'), '\\operatorname{nint}(\\sin(\\cos(x)),x,0,1)'],
+    [tr('intervalMax'), '\\operatorname{maximize}(x(1-x),x,0,1)'],
+    [tr('laplace'), '\\operatorname{laplace}(\\sin(t),t,s)'],
+    [tr('binomial'), '\\operatorname{binomcdf}(10,0.5,3)'],
+    [tr('taylor'), '\\operatorname{series}(\\sin(x),x,0,6)'],
   ];
   const grid = make('div', 'examples');
   for (const [name, text] of examples) {
@@ -900,32 +925,33 @@ function help() {
     b.append(make('small', '', name), math(text));
     grid.append(b);
   }
-  box.append(
-    grid,
-    make(
-      'p',
-      'hint',
-      '逐行引用上文，变量名为单字母。e、i、π 为常量，ln 和 log 默认为自然对数。建议明确使用括号。支持常用 LaTeX 数学子集。',
-    ),
-    make('p', 'hint', '弦算 XianCalc · 0.4.0　离线计算 · SymPy / MathLive'),
-  );
-  modal('使用帮助', box);
+  box.append(grid, make('p', 'hint', tr('mathHelp')), make('p', 'hint', tr('about')));
+  modal(tr('helpTitle'), box);
 }
 function toggle() {
-  document.body.classList.toggle(matchMedia('(max-width: 760px)').matches ? 'overlay' : 'collapsed');
+  document.body.classList.toggle(
+    matchMedia('(max-width: 760px)').matches ? 'overlay' : 'collapsed',
+  );
   if (!document.body.classList.contains('collapsed')) plot.resize();
 }
 function controls() {
   $('#file').onclick = () =>
     popup($('#file'), [
-      ['新建工作区', 'plus', () => replaceDoc(blank())],
-      ['打开文件…', 'open', load],
-      ['另存为…', 'save', save],
-      ['重命名', 'edit', rename],
+      [tr('newWorkspace'), 'plus', () => replaceDoc(blank())],
+      [tr('open'), 'open', load],
+      [tr('saveAs'), 'save', save],
+      [tr('rename'), 'edit', rename],
       null,
-      ['示例 · 函数探索', 'plot', () => replaceDoc(demo())],
-      ['示例 · 可去间断点', 'plot', () => replaceDoc(demo(true))],
+      [tr('demoFunction'), 'plot', () => replaceDoc(demo())],
+      [tr('demoHole'), 'plot', () => replaceDoc(demo(true))],
     ]);
+  // Preserve the active math field, selection and text draft during a switch.
+  $('#language').onpointerdown = (e) => e.preventDefault();
+  $('#language').onclick = () => {
+    setLanguage(language === 'en' ? 'zh-CN' : 'en');
+    classic.settings.language = language;
+    classic.remember();
+  };
   $('#help').onclick = help;
   $('#prefs').onclick = prefs;
   $('#hide').onclick = $('#toggle').onclick = toggle;
@@ -941,32 +967,32 @@ function controls() {
     $('main').style.setProperty('--split', (100 * x) / innerWidth + '%');
   };
   const tools = [
-    ['\\frac{\\square}{\\square}', '\\frac{#@}{#?}', '分数'],
-    ['x^2', '#@^{2}', '平方'],
-    ['\\sqrt{\\square}', '\\sqrt{#@}', '根号'],
-    ['x^{\\square}', '#@^{#?}', '幂'],
-    ['\\pi', '\\pi', '圆周率'],
-    ['\\sin', '\\sin(#@)', '正弦'],
-    ['\\frac{d}{dx}', '\\frac{d}{dx}(#@)', '求导'],
-    ['\\int', '\\int_{#?}^{#?}#@\\,dx', '定积分'],
-    ['\\sum', '\\sum_{n=1}^{#?}#@', '求和'],
-    ['\\lim', '\\lim_{x\\to #?}#@', '极限'],
-    ['\\infty', '\\infty', '无穷'],
+    ['\\frac{\\square}{\\square}', '\\frac{#@}{#?}', 'fraction'],
+    ['x^2', '#@^{2}', 'square'],
+    ['\\sqrt{\\square}', '\\sqrt{#@}', 'squareRoot'],
+    ['x^{\\square}', '#@^{#?}', 'power'],
+    ['\\pi', '\\pi', 'pi'],
+    ['\\sin', '\\sin(#@)', 'sine'],
+    ['\\frac{d}{dx}', '\\frac{d}{dx}(#@)', 'differentiate'],
+    ['\\int', '\\int_{#?}^{#?}#@\\,dx', 'definiteIntegral'],
+    ['\\sum', '\\sum_{n=1}^{#?}#@', 'sum'],
+    ['\\lim', '\\lim_{x\\to #?}#@', 'limit'],
+    ['\\infty', '\\infty', 'infinity'],
   ];
-  for (const [label, tpl, title] of tools) {
+  for (const [label, tpl, toolId] of tools) {
     const b = btn('', () => {
       const mf = classic.visible ? classic.mf : fields[doc.active].mf;
       mf.focus();
       const template =
-        mf.selectionIsCollapsed && !['分数', '平方', '幂'].includes(title)
+        mf.selectionIsCollapsed && !['fraction', 'square', 'power'].includes(toolId)
           ? tpl.replace('#@', '#?')
           : tpl;
       mf.insert(template, { selectionMode: 'placeholder' });
     });
     b.onpointerdown = (e) => e.preventDefault();
     b.append(math(label));
-    b.title = title;
-    b.setAttribute('aria-label', title);
+    b.dataset.tool = toolId;
+    tooltip(b, tr(toolId));
     $('#tools').append(b);
   }
   $('#keyboard').onpointerdown = (e) => e.preventDefault();
@@ -1015,13 +1041,14 @@ async function init() {
   api = window.pywebview.api;
   MathfieldElement.fontsDirectory = './vendor/fonts';
   MathfieldElement.soundsDirectory = null;
-  MathfieldElement.locale = 'zh-CN';
+  const [previous, preferences] = await Promise.all([api.restore(), api.preferences()]);
+  initLanguage(preferences.language);
   plot = new Plot(updateGraph);
   controls();
-  const [previous, preferences] = await Promise.all([api.restore(), api.preferences()]);
-  if (previous.error || preferences.error) toast(previous.error || preferences.error);
+  if (previous.error || preferences.error)
+    toast(resultText(previous, 'error') || resultText(preferences, 'error'));
   doc = previous.doc || (previous.error ? blank() : demo());
-  classic = new ClassicQuery(preferences);
+  classic = new ClassicQuery({ ...preferences, language });
   classic.switch(classic.settings.view, true);
 }
 if (window.pywebview?.api) init();
@@ -1029,13 +1056,11 @@ else window.addEventListener('pywebviewready', init, { once: true });
 
 window.xianTestState = () => ({
   mathResult: classic && !classic.busy && !$('#queryResults').hidden ? classic.row : null,
-  geometric:
-    !!$('.query-conditions')?.innerText.includes('收敛条件') &&
-    $('#queryResults').innerText.includes('部分和'),
+  geometric: !!classic?.row?.convergence && !!$('[data-card="partialSum"]'),
   powerSeries:
     !!$('#interpretation .math') &&
-    $('#queryResults').innerText.includes('条件收敛') &&
-    $('#queryResults').innerText.includes('一致收敛'),
+    !!$('[data-card="conditional"]') &&
+    !!$('[data-card="uniform"]'),
   classicReady: !!classic && classic.visible && $$('.sample').length === 6,
   report: !!classic && !classic.busy && !$('#queryResults').hidden && $$('.result-pod').length >= 5,
   ready: !dirty && !!doc && cards.length >= 2 && plot.curves.length > 0 && saved,

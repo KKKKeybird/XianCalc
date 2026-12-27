@@ -320,6 +320,111 @@ def main():
         print(
             "PASS: editing, slots, paste, text preview, round trip, series analysis and inequalities"
         )
+
+        # Keep real MathLive fields and worker results alive across language changes.
+        switch = page.locator("#language")
+        assert page.locator("html").get_attribute("lang") == "zh-CN"
+        state = page.evaluate("[classic.settings.history, classic.row, window.actions]")
+        switch.click()
+        assert page.evaluate(
+            "document.documentElement.lang === 'en' && MathfieldElement.locale === 'en'"
+        )
+        assert page.title() == "XianCalc"
+        assert page.locator("#plain").get_attribute("aria-label") == "Text query"
+        assert page.locator("#plain").input_value() == "maximize x*(1-x) from 0 to 1"
+        assert page.locator("#interpretation small").inner_text() == "Parsed as"
+        assert "Maximum and maximizers" in page.locator("#queryResults").inner_text()
+        assert "Where the extremum occurs" in page.locator("#queryResults").inner_text()
+        assert page.evaluate("[classic.settings.history, classic.row, window.actions]") == state
+        assert page.evaluate("document.body.scrollWidth<=420 && $('#classic').scrollWidth<=420")
+        assert page.evaluate("!!$('#workMode svg') && !!$('#seeAll svg')")
+        page.set_viewport_size({"width": 1160, "height": 760})
+        for query in ("求导 x^3", "differentiate x^3"):
+            page.locator("#plain").fill(query)
+            enter()
+            assert page.evaluate("classic.row.exact") == "3 x^{2}"
+            assert page.locator(".answer-pod h2").inner_text() == "Derivative"
+        page.locator("#plain").fill("critical(x^2,x)")
+        enter()
+        assert "Stationary points" in page.locator(".answer-pod h2").inner_text()
+        page.locator("#plain").fill("sum(")
+        page.wait_for_selector("#interpretation .error")
+        assert page.locator("#interpretation").inner_text() == "Complete the parentheses."
+        page.locator("#typeset").click()
+        page.wait_for_function("!classic.plain.enabled")
+        switch.click()
+        page.locator("#linear").click()
+        assert page.locator("#plain").input_value() == "sum("
+        page.wait_for_selector("#interpretation .error")
+        assert page.locator("#interpretation").inner_text() == "请补全括号"
+
+        reset()
+        page.keyboard.type("1/2", delay=40)
+        page.wait_for_function("fieldContext(classic.mf).part === 'denominator'")
+        before = page.evaluate("[classic.mf.value, classic.mf.selection]")
+        switch.click()
+        assert page.evaluate("document.activeElement === classic.mf")
+        assert page.evaluate("[classic.mf.value, classic.mf.selection]") == before
+        assert "Denominator" in page.locator("#queryHint").inner_text()
+        page.keyboard.type("/3", delay=40)
+        assert page.evaluate("classic.latex") == r"\frac{\frac12}{3}"
+        for keys, expected in [("x^12+1", "x^{12}+1"), ("sqrt8+2", r"\sqrt8+2")]:
+            reset()
+            page.keyboard.type(keys, delay=55)
+            assert page.evaluate("classic.latex") == expected
+        reset()
+        page.keyboard.type("x^")
+        page.keyboard.press("Backspace")
+        assert page.evaluate("classic.latex") == "x"
+        reset()
+        page.get_by_title("Sum", exact=True).click()
+        page.get_by_title("Infinity", exact=True).click()
+        page.keyboard.press("Tab")
+        page.keyboard.type("x^-n", delay=43)
+        enter()
+        assert page.evaluate("window.xianTestState().geometric")
+        assert "Partial sum" in page.locator("#queryResults").inner_text()
+        reset()
+        page.locator(".sample").first.click()
+        page.wait_for_function("!classic.busy && !!$('[data-card=zeros]')")
+        assert page.locator(".answer-pod h2").inner_text() == "Factorization"
+        order = page.evaluate("$$('.result-pod').map(c => c.dataset.card)")
+        assert order[:2] == ["zeros", "stationary"]
+        switch.click()
+        assert page.locator(".answer-pod h2").inner_text() == "因式分解"
+        assert page.evaluate("$$('.result-pod').map(c => c.dataset.card)") == order
+
+        page.locator("#workMode").click()
+        page.wait_for_function("!dirty && saved && fields.length > 0")
+        page.locator(".row").nth(1).locator("math-field").click()
+        page.wait_for_function("cards.length > 1 && !analyzing")
+        original = page.evaluate("[doc, results, plot.view, fields[1].mf.selection]")
+        switch.click()
+        assert page.locator("#title").inner_text() == "Removable discontinuity"
+        assert (
+            "Zeros" in page.locator("#quick").inner_text()
+            or "First derivative" in page.locator("#quick").inner_text()
+        )
+        assert page.evaluate("[doc, results, plot.view, fields[1].mf.selection]") == original
+        page.reload()
+        page.wait_for_function(
+            "!!classic && !classic.visible && !dirty && results.length === doc.items.length"
+        )
+        assert page.evaluate("classic.settings.language") == "en"
+        assert page.locator("#workMode").inner_text() == "Workspace"
+        assert page.locator("#title").inner_text() == "Removable discontinuity"
+        assert page.evaluate("plot.view.y") == 1.5
+        assert page.evaluate("results[1].exact") == original[1][1]["exact"]
+        page.locator("#file").click()
+        page.get_by_text("Rename", exact=True).click()
+        page.locator("dialog input").fill("可去间断点")
+        page.locator("dialog .primary").click()
+        page.wait_for_function("saved && !doc.template")
+        switch.click()
+        switch.click()
+        assert page.locator("#title").inner_text() == "可去间断点"
+        assert not page.evaluate("'language' in doc")
+        print("PASS: language switch, live results, bilingual input, editor and persistence")
         browser.close()
     runner.close()
     assert not errors, errors

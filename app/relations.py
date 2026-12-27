@@ -21,7 +21,7 @@ def separate(ts, marks):
         else:
             pieces[-1].append(t)
     if depth:
-        raise InputError("请补全括号")
+        raise InputError("closeParenthesis")
     return pieces, signs
 
 
@@ -52,16 +52,16 @@ def compound(ts):
         if len(signs) < 2:
             return None
         if len({t for t in ts if is_variable(t)}) != 1:
-            raise InputError("连写不等式仅支持一个实变量")
+            raise InputError("chainVariable")
         nodes = [Parser(p).parse() for p in pieces]
         return "chain", list(zip(nodes, signs, nodes[1:]))
     if len(rows) > 10:
-        raise InputError("一次最多处理十个关系式")
+        raise InputError("relationCount")
     parsed = []
     for row in rows:
         left, op, right = split_relation(row)
         if op != "=":
-            raise InputError("方程组的每一行都需要一个等号")
+            raise InputError("systemEquals")
 
         def side(part):
             if ode:

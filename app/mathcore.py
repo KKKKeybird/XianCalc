@@ -29,13 +29,13 @@ MAX_COST = 500
 @lru_cache(maxsize=512)
 def symbol(name, complex_mode=False):
     if not is_variable(name):
-        raise InputError("请使用单个字母作为变量，e 和 i 为常量")
+        raise InputError("singleLetter")
     return s.Symbol(name) if complex_mode else s.Symbol(name, real=True)
 
 
 def bounded_int(x, lower=0, upper=30):
     if not x.is_Integer or not lower <= x <= upper:
-        raise InputError(f"请输入 {lower} 到 {upper} 之间的整数")
+        raise InputError("integerRange", lower, upper)
     return int(x)
 
 
@@ -52,13 +52,13 @@ def unbound_infinity(expr):
 
 def check(expr):
     if expr.has(s.zoo, s.nan):
-        raise InputError("在此处未定义")
+        raise InputError("undefined")
     if not isinstance(expr, s.Set) and expr not in (s.oo, -s.oo) and unbound_infinity(expr):
-        raise InputError("结果含无穷量，请检查是否收敛")
+        raise InputError("infiniteResult")
     if any(abs(int(v)).bit_length() > 8192 for v in expr.atoms(s.Integer)):
-        raise InputError("精确结果过大，请减小参数")
+        raise InputError("exactSize")
     if sum(1 for _ in s.preorder_traversal(expr)) > MAX_COST * 3:
-        raise InputError("表达式过于复杂，请拆分计算")
+        raise InputError("complexity")
     return expr
 
 
@@ -82,9 +82,9 @@ class Function:
 def value(expr, guards=(), constant=False, series=None):
     guards = tuple(dict.fromkeys(g for g in guards if g is not s.true))
     if any(g is s.false for g in guards):
-        raise InputError("在此处未定义，超出原式定义域")
+        raise InputError("outsideDomain")
     if len(guards) > 64:
-        raise InputError("条件过多，请拆分计算")
+        raise InputError("tooManyConditions")
     if isinstance(expr, s.MatrixBase):
         expr = s.ImmutableMatrix(expr)
     return Value(check(expr), guards, constant, series)
@@ -129,7 +129,7 @@ def root_set(v, x, complex_mode):
 
 def variable_of(node, complex_mode):
     if node[0] != "symbol":
-        raise InputError("请指定一个变量")
+        raise InputError("specifyVariable")
     return symbol(node[1], complex_mode)
 
 
@@ -167,7 +167,7 @@ class Environment:
             name, n, arg = args
             f = self.functions.get(name)
             if not f or n > 12:
-                raise InputError("请先定义函数，导数阶数上限为 12")
+                raise InputError("functionDerivative")
             a = self.evaluate(arg, locals_)
             v = f.value
             if n:
@@ -176,7 +176,7 @@ class Environment:
             return value(v.expr, v.guards + a.guards)
         if op in calc.VECTOR:
             if len(args) < 2:
-                raise InputError("请在表达式后列出坐标，例如 grad(x*y,x,y)")
+                raise InputError("listCoordinates")
             xs = [variable_of(a, self.complex) for a in args[1:]]
             body = self.evaluate(args[0], locals_ | {x.name for x in xs})
             return value(calc.multivariate(op, body.expr, xs), body.guards)
@@ -186,7 +186,7 @@ class Environment:
             return value(s.resultant(a.expr, b.expr, x), a.guards + b.guards)
         if op in ("diff", "int", "sum", "prod", "limit", "solve", "series") or op in calc.SCALAR:
             if len(args) < 2:
-                raise InputError("请指定表达式和变量，例如 diff(x^2,x)")
+                raise InputError("listVariable")
             x = variable_of(args[1], self.complex)
             body = self.evaluate(args[0], locals_ | {x.name})
             if op in ("laplace", "invlaplace") and len(args) == 3:
@@ -199,16 +199,16 @@ class Environment:
                         for g in body.guards
                     )
                 ):
-                    raise InputError("请选取独立的变换变量，并检查原式定义域")
+                    raise InputError("transformVariables")
                 if op == "laplace":
                     transform, abscissa, condition = s.laplace_transform(body.expr, x, y)
                     if transform.has(s.LaplaceTransform):
-                        raise InputError("未求出拉普拉斯变换")
+                        raise InputError("laplaceFailure")
                     real = s.re(y)
                     return value(transform, [real > abscissa, condition])
                 result = s.inverse_laplace_transform(body.expr, x, y)
                 if result.has(s.InverseLaplaceTransform):
-                    raise InputError("未求出逆拉普拉斯变换")
+                    raise InputError("inverseLaplaceFailure")
                 return value(result, [y > 0] if y.is_real else [])
             extras = [self.evaluate(a, locals_) for a in args[2:]]
             params = [a.expr for a in extras]
@@ -223,7 +223,7 @@ class Environment:
                 return value(s.integrate(expr, x), guards, True)
             if op in ("int", "sum", "prod") and len(params) == 2:
                 if any(x in p.free_symbols for p in params):
-                    raise InputError("上下限不能含有当前积分或求和变量")
+                    raise InputError("boundVariable")
                 if op == "int":
                     expr = simplified(body).expr
                     result = calc.integrate_checked(body, expr, x, *params)
@@ -238,14 +238,14 @@ class Environment:
                         return value(result, [info.condition, *outside, *rest], series=info)
                     result = (s.summation if op == "sum" else s.product)(expr, (x, *params))
                 if result in (s.oo, -s.oo):
-                    raise InputError("结果发散")
+                    raise InputError("diverges")
                 return value(result, outside + rest)
             if op in ("limit", "leftlim", "rightlim") and len(params) == 1:
                 side = {"leftlim": "-", "rightlim": "+"}.get(op)
                 return value(calc.limit_at(body, x, params[0], side), outside + rest)
             if op in ("nsolve", "nint"):
                 if self.complex:
-                    raise InputError("数值求根和积分请使用实数模式")
+                    raise InputError("numericReal")
                 return value(calc.numeric(body, x, params, op, self.digits), outside + rest)
             if op in ("domain", "range", "critical", "minimize", "maximize") and len(params) in (
                 0,
@@ -254,10 +254,10 @@ class Environment:
                 if self.complex or any(
                     p.is_extended_real is not True or not p.is_number for p in params
                 ):
-                    raise InputError("请使用实数模式和实数区间")
+                    raise InputError("realIntervalRequired")
                 interval = s.Interval(*params) if params else s.S.Reals
                 if interval is s.S.EmptySet:
-                    raise InputError("区间下限不能大于上限")
+                    raise InputError("reversedInterval")
                 result = (
                     calc.real_domain(body, x, interval)
                     if op == "domain"
@@ -274,14 +274,14 @@ class Environment:
                 return value(
                     s.series(expr, x, params[0], bounded_int(params[1], 1, 20)), outside + rest
                 )
-            raise InputError("请检查参数个数，可在帮助中查看示例")
+            raise InputError("arity")
 
         vals = [self.evaluate(a, locals_) for a in args]
         numbers = [v.expr for v in vals]
         guards = [g for v in vals for g in v.guards]
         a = numbers[0]
         if any(isinstance(z, s.Set) for z in numbers):
-            raise InputError("解集不能直接参与算术运算")
+            raise InputError("setArithmetic")
         if op in ops.LINEAR:
             result = ops.linear(op, numbers)
         elif op in ops.STATS:
@@ -313,7 +313,7 @@ class Environment:
             if any(
                 not z.is_number or z.is_real is not True or z.is_finite is not True for z in numbers
             ):
-                raise InputError("统计量请使用逗号分隔的有限实数")
+                raise InputError("statisticsData")
             if op == "median":
                 ordered = sorted(numbers)
                 middle = len(ordered) // 2
@@ -328,7 +328,7 @@ class Environment:
             import math
 
             if any(not z.is_Integer for z in numbers):
-                raise InputError("请输入以逗号分隔的整数")
+                raise InputError("integerList")
             result = s.Integer((math.gcd if op == "gcd" else math.lcm)(*map(int, numbers)))
         elif op == "binomial" and len(numbers) == 2:
             result = s.binomial(bounded_int(a, 0, 4096), bounded_int(numbers[1], 0, 4096))
@@ -342,7 +342,7 @@ class Environment:
                 result = a * b
             elif op == "/":
                 if b.is_Matrix:
-                    raise InputError("矩阵请使用 inv 求逆")
+                    raise InputError("matrixInverse")
                 guards.append(s.Ne(b, 0))
                 result = a / b
             elif op == "root":
@@ -355,13 +355,13 @@ class Environment:
                     result = s.root(a, degree)
             else:
                 if b.is_number and (b.is_finite is not True or abs(complex(b.evalf())) > 4096):
-                    raise InputError("指数过大或不是有限数")
+                    raise InputError("exponentRange")
                 if a.is_Matrix:
                     bounded_int(b, -20, 20)
                 elif b.is_negative:
                     guards.append(s.Ne(a, 0))
                 elif a.is_zero and b.is_zero:
-                    raise InputError("0 的 0 次方未定义")
+                    raise InputError("zeroPowerZero")
                 if not self.complex and b.is_Rational and b.q % 2 == 0:
                     guards.append(s.Ge(a, 0))
                 if b.is_Integer and b.is_positive and a.is_Add and len(a.args) > 1:
@@ -369,7 +369,7 @@ class Environment:
 
                     # A CAS can allocate millions of terms before a worker timeout fires.
                     if comb(int(b) + len(a.args) - 1, len(a.args) - 1) > 25000:
-                        raise InputError("展开项过多，请减小多项式次数")
+                        raise InputError("expansionSize")
                 result = a**b
         elif op == "neg":
             result = -a
@@ -395,5 +395,5 @@ class Environment:
                     guards.append(s.Ne(s.sin(a), 0))
             result = FUNCTION[op](*numbers)
         else:
-            raise InputError("运算不适用于这些参数，请检查类型和个数")
+            raise InputError("invalidArguments")
         return value(result, guards)

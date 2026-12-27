@@ -7,6 +7,7 @@ from functools import lru_cache
 import sympy as s
 
 from .mathcore import Environment, Function, Value, root_set, simplified, symbol, value
+from .messages import present
 from .parser import InputError, Parser, is_variable, split_relation, tokens
 from .sums import sum_cards
 
@@ -21,7 +22,7 @@ def tex(expr):
         imaginary_unit="i",
     )
     if len(rendered) > 3500:
-        raise InputError("结果过长，无法完整显示")
+        raise InputError("resultLength")
     return rendered
 
 
@@ -72,7 +73,7 @@ def evaluate_line(text, mode, env, digits):
         exact, result, extras, note = solve_problem(problem, env, tex)
         row = dict(kind=problem[0], exact=exact, guards="", approx="", name="")
         if result is s.S.EmptySet:
-            row["note"] = "当前数域无解"
+            row["note"] = "noSolution"
         elif note:
             row["note"] = note
         return Entry(
@@ -101,14 +102,14 @@ def evaluate_line(text, mode, env, digits):
         and (mode == "define" or relation == ":=" or (mode == "auto" and (scalar or function)))
     )
     if define and not (scalar or function):
-        raise InputError("定义请用 a=2 或 f(x)=x^2")
+        raise InputError("definitionSyntax")
     name = lhs[0] if define else ""
     var = symbol(lhs[2], env.complex) if define and function else None
     shadow = {var.name} if var else set()
     if define and function and name == var.name:
-        raise InputError("函数名和自变量请使用不同字母")
+        raise InputError("sameName")
     if define and name in rhs and name not in shadow:
-        raise InputError("定义不能引用自身，请使用另一个名字")
+        raise InputError("selfReference")
     tree = Parser(rhs, env.functions).parse()
     if relation and not define:
         xtokens = [t for t in lhs + rhs if is_variable(t) and t not in env.functions]
@@ -143,23 +144,23 @@ def evaluate_line(text, mode, env, digits):
         )
         if relation not in ("=", ":="):
             if env.complex or len(variables) > 1 or dif.expr.is_extended_real is False:
-                raise InputError("不等式目前仅支持单变量实数，请检查数域")
+                raise InputError("realInequality")
             test = {"<": s.Lt, ">": s.Gt, "<=": s.Le, ">=": s.Ge, "!=": s.Ne}[relation](dif.expr, 0)
             if not variables:
                 return Entry(
                     {
                         "kind": "check",
-                        "text": {s.true: "不等式成立", s.false: "不等式不成立"}.get(
-                            test, "无法确定"
+                        "text": {s.true: "inequalityTrue", s.false: "inequalityFalse"}.get(
+                            test, "undetermined"
                         ),
                     }
                 )
             var = next(iter(variables))
             if dif.expr.has(s.sin, s.cos, s.tan, s.cot, s.sec, s.csc):
-                raise InputError("暂不支持周期不等式，请限定区间后单独检验")
+                raise InputError("periodicDomain")
             roots = s.And(test, *dif.guards).as_set()
             if roots.has(s.ConditionSet):
-                raise InputError("暂时无法确定不等式的解集")
+                raise InputError("unknownInequality")
             return Entry(
                 {
                     "kind": "inequality",
@@ -177,7 +178,7 @@ def evaluate_line(text, mode, env, digits):
             return Entry(
                 {
                     "kind": "check",
-                    "text": {True: "等式成立", False: "等式不成立", None: "无法确定"}[verdict],
+                    "text": {True: "equal", False: "unequal", None: "undetermined"}[verdict],
                 }
             )
         var = next((x for x in variables if x.name == "x"), sorted(variables, key=str)[0])
@@ -206,16 +207,16 @@ def evaluate_line(text, mode, env, digits):
         name=name,
     )
     labels = {
-        "minimize": "依次为最小值、取到最小值的自变量集合",
-        "maximize": "依次为最大值、取到最大值的自变量集合",
-        "eigenvalues": "按代数重数列出，包含复特征值",
-        "eigenvectors": "每组依次为特征值和对应特征子空间的一组基",
-        "nsolve": "从指定初值找到的一个近似根，已检验残差，不代表全部解",
-        "nint": "数值积分估计，显示位数不代表误差上界",
-        "nullspace": "列出零空间的一组基，空基表示仅含零向量",
-        "critical": "仅列出导数为零的点，另需检查不可导点与边界",
-        "domain": "原式的实数定义域",
-        "linsolve": "解向量按列顺序排列，未定分量为自由参数",
+        "minimize": "minimumNote",
+        "maximize": "maximumNote",
+        "eigenvalues": "eigenvalueNote",
+        "eigenvectors": "eigenvectorNote",
+        "nsolve": "rootNote",
+        "nint": "integralNote",
+        "nullspace": "basisNote",
+        "critical": "stationaryNote",
+        "domain": "domainNote",
+        "linsolve": "linearNote",
     }
     if kind in labels:
         output["note"] = labels[kind]
@@ -246,19 +247,15 @@ def evaluate_line(text, mode, env, digits):
     if answer.constant and not expr.has(s.Integral):
         output["exact"] += r" + C"
     if expr.has(s.ConditionSet, s.Integral, s.Sum, s.Product, s.Limit, s.Derivative):
-        output["note"] = "未完全求出，保留符号形式"
+        output["note"] = "symbolic"
     if expr.has(s.Integral) and output["approx"]:
-        output["note"] = "保留积分原式并给出数值估计"
+        output["note"] = "integralEstimate"
     if answer.series and expr.has(s.Sum):
-        output["note"] = (
-            "尚未求出闭式，已单独判定收敛性"
-            if answer.series.verdict
-            else "尚未求出闭式，收敛性待定"
-        )
+        output["note"] = "convergenceKnown" if answer.series.verdict else "convergenceUnknown"
     if expr is s.S.EmptySet and kind == "nullspace":
-        output["note"] = "零空间仅含零向量，其基为空集"
+        output["note"] = "emptyBasis"
     if expr is s.S.EmptySet and kind not in {"nullspace", "critical", "domain", "range"}:
-        output["note"] = "当前数域无解"
+        output["note"] = "noSolution"
     free = graph.expr.free_symbols.union(*(g.free_symbols for g in graph.guards))
     if var is None and len(free) == 1:
         var = next(iter(free))
@@ -288,14 +285,14 @@ def evaluate_line(text, mode, env, digits):
 
 def failure(exc):
     if isinstance(exc, InputError):
-        return str(exc)
+        return exc.args
     if isinstance(exc, (ZeroDivisionError, s.matrices.exceptions.NonInvertibleMatrixError)):
-        return "在此处未定义，或矩阵不可逆"
+        return "undefinedOrSingular"
     if isinstance(exc, s.matrices.exceptions.ShapeError):
-        return "矩阵维度不匹配"
+        return "shape"
     if isinstance(exc, (OverflowError, RecursionError)):
-        return "运算超出范围，请拆分表达式"
-    return "暂时无法计算，请检查表达式、参数和数域"
+        return "overflow"
+    return "calculationFailed"
 
 
 @lru_cache(maxsize=128)
@@ -327,15 +324,15 @@ def analysis(v, x, complex_mode):
         return continuous(v, x)
 
     if not complex_mode:
-        add("实数连续区间", domain)
-    add("一阶导数", lambda: s.diff(expr, x))
-    add("二阶导数", lambda: s.diff(expr, x, 2))
-    add("零点", lambda: root_set(v, x, complex_mode))
+        add("continuity", domain)
+    add("firstDerivative", lambda: s.diff(expr, x))
+    add("secondDerivative", lambda: s.diff(expr, x, 2))
+    add("zeros", lambda: root_set(v, x, complex_mode))
     if expr.is_polynomial(x) and 1 <= s.degree(expr, x) <= 6:
-        add("驻点横坐标", lambda: root_set(Value(s.diff(expr, x), v.guards), x, complex_mode))
+        add("stationary", lambda: root_set(Value(s.diff(expr, x), v.guards), x, complex_mode))
         factor = s.factor(expr)
         if factor != expr:
-            add("因式分解", lambda: factor)
+            add("factor", lambda: factor)
     if (
         not complex_mode
         and expr.has(x)
@@ -349,10 +346,10 @@ def analysis(v, x, complex_mode):
                 points = domain().intersect(sign.as_set())
                 return None if points is s.S.EmptySet else points
 
-            add("导数为正", lambda: sign_set(derivative > 0))
-            add("导数为负", lambda: sign_set(derivative < 0))
+            add("positiveDerivative", lambda: sign_set(derivative > 0))
+            add("negativeDerivative", lambda: sign_set(derivative < 0))
             if not expr.is_polynomial(x):
-                add("部分分式", lambda: s.apart(expr, x) if s.apart(expr, x) != expr else None)
+                add("apart", lambda: s.apart(expr, x) if s.apart(expr, x) != expr else None)
 
                 def asymptote():
                     a, b = s.cancel(expr).as_numer_denom()
@@ -361,10 +358,10 @@ def analysis(v, x, complex_mode):
                         if s.degree(quotient, x) <= 1:
                             return "y=" + tex(quotient)
 
-                add("无穷远渐近线", asymptote)
-            add("实数值域", lambda: s.calculus.util.function_range(expr, x, domain()))
+                add("asymptote", asymptote)
+            add("realRange", lambda: s.calculus.util.function_range(expr, x, domain()))
         if not v.guards and expr.has(s.sin, s.cos):
-            add("周期", lambda: s.calculus.util.periodicity(expr, x))
+            add("period", lambda: s.calculus.util.periodicity(expr, x))
     if s.count_ops(expr) < 22:
 
         def primitive():
@@ -372,7 +369,7 @@ def analysis(v, x, complex_mode):
             if not f.has(s.Integral):
                 return tex(f) + " + C"
 
-        add("不定积分", primitive)
+        add("indefiniteIntegral", primitive)
     return result
 
 
@@ -449,7 +446,7 @@ class Worksheet:
     def prepare(self, req):
         items = req["items"]
         if not isinstance(items, list) or len(items) > 80:
-            raise InputError("每个工作区最多 80 行")
+            raise InputError("rowLimit")
         opts = (req.get("domain") == "complex", max(3, min(100, int(req.get("digits", 12)))))
         keys = [(r["latex"], r.get("mode", "auto")) for r in items]
         i = 0
@@ -473,6 +470,13 @@ class Worksheet:
             self.entries.append(entry)
 
     def handle(self, req):
+        reply = self._handle(req)
+        for field in ("rows", "cards"):
+            if field in reply:
+                reply[field] = [present(row) for row in reply[field]]
+        return reply
+
+    def _handle(self, req):
         self.prepare(req)
         if req["action"] == "calc":
             return {"rows": [e.output for e in self.entries]}
@@ -480,12 +484,12 @@ class Worksheet:
             from .query import followups
 
             if len(self.entries) != 1 or self.keys[0][1] != "query":
-                raise InputError("查询只支持一条表达式")
+                raise InputError("singleQuery")
             return {"cards": followups(self.entries[0], self.keys[0][0], *self.opts)}
         if req["action"] == "analyze":
             e = self.entries[req["index"]]
             if e.cards is not None:
-                return e.cards
+                return {"cards": e.cards}
             if e.answer and e.answer.expr.is_Matrix:
                 from .query import followups
 
@@ -496,7 +500,7 @@ class Worksheet:
         if req["action"] == "plot":
             left, right = float(req["left"]), float(req["right"])
             if not -1e6 <= left < right <= 1e6 or right - left < 1e-6:
-                raise InputError("请缩小或重置坐标范围")
+                raise InputError("plotRange")
             count = min(max(120, int(req["count"])), 2400)
             curves = []
             for i in req["indices"][:10]:
@@ -507,4 +511,4 @@ class Worksheet:
                     except Exception:
                         continue
             return {"curves": curves}
-        raise InputError("未知操作")
+        raise InputError("unknownAction")

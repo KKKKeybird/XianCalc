@@ -7,13 +7,14 @@ No SymPy evaluation takes place while the user is typing.
 import re
 
 from .brackets import translate
+from .messages import present
 from .parser import ALIASES, GREEK, InputError, Parser, is_variable, split_relation, tokens
 from .relations import compound, render_compound
 
 
 def normalize(source):
     if not isinstance(source, str) or not 0 < len(source) <= 1024:
-        raise InputError("请输入不超过 1024 个字符的表达式")
+        raise InputError("inputLength")
     text = source.strip().strip("$").translate(str.maketrans("（）［］，；＝：", "()[],;=:"))
     text = re.sub(r"\s+", " ", text)
     text = re.sub(
@@ -38,7 +39,7 @@ def normalize(source):
     if solve_for:
         return f"solve(({solve_for[1]})-({solve_for[2]}),{solve_for[3]})"
     if re.fullmatch(r"d/d[a-z]", text, re.I):
-        raise InputError("请在求导符号后输入表达式")
+        raise InputError("derivativeBody")
     taylor = re.fullmatch(
         r"taylor(?: series)?(?: of)?\s+(.+?)\s+(?:at|around)\s+(\S+)\s+(?:order|degree)\s+(\d{1,2})",
         text,
@@ -119,7 +120,7 @@ def normalize(source):
     if re.match(
         r"^(?:sum|integrate|derivative|lim|limit|solve|taylor|differentiate)\s+\w", text, re.I
     ):
-        raise InputError("请补全指令，可点击下方模板查看格式")
+        raise InputError("incompleteCommand")
     return text
 
 
@@ -160,7 +161,7 @@ def fmt(node, outer=0):
     if op in ("sum", "prod", "diff", "int", "limit"):
         arities = {"sum": [4], "prod": [4], "int": [2, 4], "diff": [2, 3], "limit": [3]}
         if len(args) not in arities[op] or args[1][0] != "symbol" or not is_variable(args[1][1]):
-            raise InputError("请检查变量与参数个数")
+            raise InputError("variableCount")
         body, var = fmt(args[0]), fmt(args[1])
         if op in ("sum", "prod"):
             result = (
@@ -216,7 +217,7 @@ def preview(source):
         if problem:
             text = render_compound(problem, fmt)
             if compound(tokens(text)) != problem:
-                raise InputError("请检查每个方程的分组")
+                raise InputError("groupEquations")
             return {"latex": text}
         lhs, op, rhs = split_relation(ts)
         text = ""
@@ -237,11 +238,11 @@ def preview(source):
         # Reject transformations that don't survive a round trip.
         _, back, result = split_relation(tokens(text))
         if back != op:
-            raise InputError("请检查关系符号")
+            raise InputError("relationSymbol")
         if canonical(Parser(result).parse()) != canonical(tree):
-            raise InputError("请用括号明确运算顺序，或切换至公式编辑")
+            raise InputError("ambiguous")
         return {"latex": text}
     except InputError as exc:
-        return {"error": str(exc)}
+        return present({"error": exc.args})
     except (RecursionError, TypeError, ValueError, IndexError):
-        return {"error": "请检查括号、上下限和参数"}
+        return present({"error": "parseFailure"})

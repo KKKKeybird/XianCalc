@@ -21,11 +21,11 @@ function fieldContext(mf) {
           break;
         }
       }
-      part = numerator ? '分子' : '分母';
-    } else if (/^\\sqrt/.test(latex)) part = '根号内';
-    else if (/^(?:\^|\\(?:sin|cos|tan|ln|log)\^)/.test(latex)) part = '指数';
-    else if (/^\\(?:sum|prod|int|lim)/.test(latex)) part = '上下限';
-    else if (/^\\left/.test(latex)) part = '括号内';
+      part = numerator ? 'numerator' : 'denominator';
+    } else if (/^\\sqrt/.test(latex)) part = 'radical';
+    else if (/^(?:\^|\\(?:sin|cos|tan|ln|log)\^)/.test(latex)) part = 'exponent';
+    else if (/^\\(?:sum|prod|int|lim)/.test(latex)) part = 'bounds';
+    else if (/^\\left/.test(latex)) part = 'parentheses';
     let before = p;
     while (before > 0 && mf.getElementInfo(before)?.depth >= depth) before--;
     return { part, before, end: k === p + 1, prev: item.latex, after: k };
@@ -45,20 +45,22 @@ function nextSlot(mf, reverse = false) {
   return false;
 }
 
+const exitsOnOperator = (part) => ['exponent', 'denominator', 'radical'].includes(part);
+
 function hintFor(mf) {
   if (!mf.isConnected || document.activeElement !== mf) return;
   const hint = mf.id === 'queryField' ? $('#queryHint') : $('#sheetHint');
   const { part } = fieldContext(mf);
   const count = (mf.value.match(/\\placeholder/g) || []).length;
-  let msg = part ? part + '  ·  空格退出当前层' : '';
-  if (part === '指数' || part === '分母' || part === '根号内') msg += '  ·  加减式请用括号';
-  if (count)
-    msg = (part ? part + '  ·  ' : '') + '还有 ' + count + ' 个空位  ·  Tab 下一项，Shift + Tab 上一项';
-  hint.textContent =
-    msg ||
-    (mf.id === 'queryField'
-      ? 'Enter 计算　 / 输入分数　 ^ 输入指数　 Tab 跳至下一空位'
-      : 'Enter 下一行　 Shift + Enter 插入行　 Tab 切换空位');
+  setText(hint, () => {
+    const parts = part ? [t(part)] : [];
+    if (count) parts.push(t('slots', count));
+    else if (part) {
+      parts.push(t('exitLevel'));
+      if (exitsOnOperator(part)) parts.push(t('groupTerms'));
+    } else return t(mf.id === 'queryField' ? 'queryHint' : 'sheetHint');
+    return parts.join('  ·  ');
+  });
 }
 
 function attachEditor(mf) {
@@ -103,7 +105,7 @@ function attachEditor(mf) {
         hint();
         return;
       }
-      if (e.key === 'Backspace' && at.end && at.prev === '' && at.part === '指数') {
+      if (e.key === 'Backspace' && at.end && at.prev === '' && at.part === 'exponent') {
         take();
         mf.selection = [at.before, at.after];
         mf.executeCommand('deleteBackward');
@@ -120,10 +122,10 @@ function attachEditor(mf) {
       for (let i = 0; i < 16; i++) {
         const { part, end, prev, after, before } = fieldContext(mf);
         if (!end || !prev || /^(?:[+\-=]|\\(?:cdot|times))$/.test(prev)) break;
-        if (!['指数', '分母', '根号内'].includes(part)) break;
-        if (/^[a-zA-Z(]$/.test(e.key) && !(part === '指数' && /^[0-9]$/.test(prev))) break;
+        if (!exitsOnOperator(part)) break;
+        if (/^[a-zA-Z(]$/.test(e.key) && !(part === 'exponent' && /^[0-9]$/.test(prev))) break;
         mf.position = after;
-        if (e.key === '/' && part === '分母') {
+        if (e.key === '/' && part === 'denominator') {
           mf.selection = [before, after];
           break;
         }
@@ -142,7 +144,7 @@ function attachEditor(mf) {
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        toast('粘贴内容过长或含不支持的命令');
+        toast(tr('unsafePaste'));
         return;
       }
       if (
@@ -190,14 +192,14 @@ class TextEntry {
       if (e.key === 'Escape' && owner.busy) owner.cancel();
     };
     for (const [label, text] of [
-      ['求和', 'sum x^n/n from n=1 to infinity'],
-      ['积分', 'integrate sin(x) from 0 to pi'],
-      ['求导', 'd/dx x^3'],
-      ['极限', 'lim sin(x)/x as x -> 0'],
-      ['方程', 'solve x^2-5x+6=0'],
-      ['矩阵', 'det([1,2;3,4])'],
-      ['不等式', 'solve x^2 <= 4'],
-      ['统计', 'mean 1,2,3,4'],
+      [tr('sum'), 'sum x^n/n from n=1 to infinity'],
+      [tr('integral'), 'integrate sin(x) from 0 to pi'],
+      [tr('differentiate'), 'd/dx x^3'],
+      [tr('limit'), 'lim sin(x)/x as x -> 0'],
+      [tr('equation'), 'solve x^2-5x+6=0'],
+      [tr('matrix'), 'det([1,2;3,4])'],
+      [tr('inequality'), 'solve x^2 <= 4'],
+      [tr('statistics'), 'mean 1,2,3,4'],
     ]) {
       const b = btn(label, () => this.open(text));
       b.title = text;
@@ -214,10 +216,10 @@ class TextEntry {
     $('#phraseTools').hidden = !enabled;
     $('#typeset').setAttribute('aria-pressed', String(!enabled));
     $('#linear').setAttribute('aria-pressed', String(enabled));
-    if (enabled) $('#queryHint').textContent = '输入一行算式，或点击模板修改　 Enter 计算';
+    if (enabled) setText($('#queryHint'), tr('textHint'));
     else {
       $('#interpretation').hidden = true;
-      $('#queryHint').textContent = '';
+      setText($('#queryHint'), '');
     }
   }
   open(text) {
@@ -243,7 +245,7 @@ class TextEntry {
     clearTimeout(this.timer);
     const box = $('#interpretation');
     box.hidden = !this.field.value;
-    box.textContent = '正在识别…';
+    setText(box, tr('parsing'));
     this.timer = setTimeout(() => this.parse(), 135);
   }
   async parse() {
@@ -251,16 +253,16 @@ class TextEntry {
     const id = ++this.id;
     const text = this.field.value.trim();
     if (!text) return '';
-    const result = await api.preview(text).catch(() => ({ error: '暂时无法识别输入' }));
+    const result = await api.preview(text).catch(() => ({ error: tr('parseFailed') }));
     if (id !== this.id || !this.enabled) return null;
     const box = $('#interpretation');
     box.hidden = false;
-    box.replaceChildren();
+    setText(box, '');
     if (result.error) {
-      box.append(make('span', 'error', result.error));
+      box.append(make('span', 'error', resultText(result, 'error')));
       return null;
     }
-    box.append(make('small', '', '解析为'), math(result.latex));
+    box.append(make('small', '', tr('interpreted')), math(result.latex));
     this.original = text;
     this.compiled = result.latex;
     return result.latex;
@@ -285,7 +287,7 @@ class TextEntry {
       if (!this.enabled || text !== this.field.value.trim()) return;
       this.draft = { origin: this.before, text };
       this.owner.fill(this.before);
-      toast('已保留未完成的文本，点「文本」可继续编辑');
+      toast(tr('draftSaved'));
       return;
     }
     this.owner.fill(latex || '');

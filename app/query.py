@@ -49,7 +49,7 @@ def followups(entry, latex, complex_mode, digits):
     if isinstance(expr, s.Set):
         if isinstance(expr, s.FiniteSet) and len(expr) <= 12 and all(e.is_number for e in expr):
             if any(approx(e, digits) for e in expr):
-                add("解的近似值", lambda: s.FiniteSet(*(s.N(e, digits) for e in expr)))
+                add("approxSolutions", lambda: s.FiniteSet(*(s.N(e, digits) for e in expr)))
         if not complex_mode and expr is s.S.EmptySet and kind in ("equation", "solve"):
 
             def alternative():
@@ -61,7 +61,7 @@ def followups(entry, latex, complex_mode, digits):
                 ):
                     return other.output["exact"]
 
-            add("在复数域中求解", alternative)
+            add("complexSolutions", alternative)
         if (
             kind == "equation"
             and expr.has(s.ConditionSet)
@@ -81,9 +81,9 @@ def followups(entry, latex, complex_mode, digits):
                         roots.append(z)
                 return s.FiniteSet(*roots) if roots else None
 
-            add("找到的数值根（非穷举）", samples)
+            add("sampleRoots", samples)
         if kind == "equation" and entry.plot:
-            add("移项后", lambda: tex(entry.plot.expr) + "=0")
+            add("rearranged", lambda: tex(entry.plot.expr) + "=0")
             if (
                 entry.var
                 and entry.plot.expr.is_polynomial(entry.var)
@@ -91,35 +91,35 @@ def followups(entry, latex, complex_mode, digits):
             ):
                 factored = s.factor(entry.plot.expr)
                 if factored != entry.plot.expr:
-                    add("因式分解", lambda: tex(factored) + "=0")
+                    add("factor", lambda: tex(factored) + "=0")
         return cards
 
     if expr.is_Matrix:
         rows, cols = expr.shape
-        add("矩阵尺寸", lambda: rf"{rows}\times {cols}")
-        add("秩", expr.rank)
+        add("dimensions", lambda: rf"{rows}\times {cols}")
+        add("rank", expr.rank)
         if rows == cols:
-            add("行列式", expr.det)
-            add("迹", expr.trace)
+            add("determinant", expr.det)
+            add("trace", expr.trace)
             if rows <= 4 and expr.det().is_zero is False:
-                add("逆矩阵", expr.inv)
-        add("转置", lambda: expr.T)
+                add("inverse", expr.inv)
+        add("transpose", lambda: expr.T)
         if not expr.free_symbols and max(rows, cols) <= 5:
-            add("行最简形", lambda: linear("rref", [expr]))
+            add("rref", lambda: linear("rref", [expr]))
             if expr.rank() < cols:
-                add("零空间基", lambda: linear("nullspace", [expr]))
+                add("nullspace", lambda: linear("nullspace", [expr]))
             if rows == cols:
-                add("特征多项式", lambda: linear("charpoly", [expr]))
-                add("特征值（含重数）", lambda: linear("eigenvalues", [expr]))
+                add("charpoly", lambda: linear("charpoly", [expr]))
+                add("eigenvalues", lambda: linear("eigenvalues", [expr]))
                 if rows <= 3:
-                    add("特征值与对应的基", lambda: linear("eigenvectors", [expr]))
+                    add("eigenvectors", lambda: linear("eigenvectors", [expr]))
         if min(rows, cols) == 1:
-            add("向量长度", expr.norm)
+            add("norm", expr.norm)
         return cards
 
     if kind in {"maximize", "minimize"}:
-        add("最值", lambda: expr[0])
-        add("对应的自变量", lambda: expr[1])
+        add("extreme", lambda: expr[0])
+        add("argExtreme", lambda: expr[1])
         return cards
     if kind in ("int", "diff", "limit", "sum", "prod", "series"):
         # Use the already parsed grammar for the submitted formula. Never evaluate
@@ -138,19 +138,19 @@ def followups(entry, latex, complex_mode, digits):
                         return tex(antiderivative) + " + C"
 
                 if s.count_ops(body.expr) < 20:
-                    add("原函数", primitive)
+                    add("primitive", primitive)
             if kind == "limit" and not expr.has(s.Limit):
                 z = env.evaluate(tree[3]).expr
                 if z.is_finite:
-                    add("左极限", lambda: s.limit(body.expr, x, z, dir="-"))
-                    add("右极限", lambda: s.limit(body.expr, x, z, dir="+"))
+                    add("leftLimit", lambda: s.limit(body.expr, x, z, dir="-"))
+                    add("rightLimit", lambda: s.limit(body.expr, x, z, dir="+"))
             if kind == "diff" and len(tree) == 4 and env.evaluate(tree[3]).expr > 1:
-                add("一阶导数", lambda: s.diff(body.expr, x))
+                add("firstDerivative", lambda: s.diff(body.expr, x))
             if kind in ("sum", "prod") and len(tree) == 5:
                 lo, hi = (env.evaluate(n).expr for n in tree[3:])
                 if lo.is_Integer and (hi is s.oo or hi.is_Integer and hi >= lo + 2):
                     terms = [tex(body.expr.subs(x, lo + i)) for i in range(3)]
-                    add("前三项", lambda: r",\quad ".join(terms))
+                    add("firstTerms", lambda: r",\quad ".join(terms))
             if kind == "int" and len(tree) == 3:
                 return cards
             if cards:
@@ -161,7 +161,7 @@ def followups(entry, latex, complex_mode, digits):
         if expr.is_polynomial(entry.var) and s.degree(expr, entry.var) in range(2, 9):
             expanded = s.expand(expr)
             if expanded != expr:
-                add("展开", lambda: expanded)
+                add("expand", lambda: expanded)
         return cards
 
     if (
@@ -171,28 +171,28 @@ def followups(entry, latex, complex_mode, digits):
         and not expr.has(s.Sum, s.Integral)
     ):
         coords = sorted(expr.free_symbols, key=s.default_sort_key)
-        add("变量顺序", lambda: s.Tuple(*coords))
-        add("梯度", lambda: multivariate("grad", expr, coords))
-        add("海森矩阵", lambda: multivariate("hessian", expr, coords))
-        add("拉普拉斯算子", lambda: multivariate("laplacian", expr, coords))
+        add("coordinates", lambda: s.Tuple(*coords))
+        add("gradient", lambda: multivariate("grad", expr, coords))
+        add("hessian", lambda: multivariate("hessian", expr, coords))
+        add("laplacian", lambda: multivariate("laplacian", expr, coords))
     if expr.is_Integer and 1 < abs(expr) < 10**12:
         factors = s.factorint(abs(int(expr)))
         if len(factors) > 1 or max(factors.values()) > 1:
             text = r" \cdot ".join(
                 str(p) if n == 1 else rf"{p}^{{{n}}}" for p, n in sorted(factors.items())
             )
-            add("质因数分解", lambda: ("-" if expr < 0 else "") + text)
+            add("primeFactors", lambda: ("-" if expr < 0 else "") + text)
     elif expr.is_Rational and not expr.is_Integer and abs(expr) > 1:
         magnitude = abs(expr)
         whole = s.floor(magnitude)
         add(
-            "带分数",
+            "mixedNumber",
             lambda: ("-" if expr < 0 else "") + tex(whole) + r"\," + tex(magnitude - whole),
         )
     elif expr.is_number and expr.is_real is False and expr.is_finite:
-        add("模", lambda: s.Abs(expr))
-        add("辐角（弧度）", lambda: s.arg(expr))
-        add("共轭", lambda: s.conjugate(expr))
+        add("modulus", lambda: s.Abs(expr))
+        add("argument", lambda: s.arg(expr))
+        add("conjugate", lambda: s.conjugate(expr))
     elif len(expr.free_symbols) > 1 and expr.is_polynomial() and s.count_ops(expr) < 22:
-        add("因式分解", lambda: s.factor(expr) if s.factor(expr) != expr else None)
+        add("factor", lambda: s.factor(expr) if s.factor(expr) != expr else None)
     return cards

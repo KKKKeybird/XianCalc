@@ -46,6 +46,8 @@ def run():
                 time.sleep(0.1)
             else:
                 raise AssertionError("classic query did not initialize")
+            window.evaluate_js("document.getElementById('language').click()")
+            assert window.evaluate_js("document.documentElement.lang === 'en'")
             window.evaluate_js("document.querySelector('.sample').click()")
             for _ in range(200):
                 if window.evaluate_js("window.xianTestState().report"):
@@ -54,6 +56,11 @@ def run():
             else:
                 raise AssertionError("single-column analysis did not complete")
             assert window.evaluate_js("document.querySelector('main').hidden")
+            assert (
+                window.evaluate_js("document.querySelector('.answer-pod h2').textContent")
+                == "Factorization"
+            )
+            assert api.preferences()["language"] == "en"
             assert window.evaluate_js("window.xianTestState().curves") == 0
             window.evaluate_js("document.getElementById('workMode').click()")
             for _ in range(120):
@@ -100,7 +107,7 @@ def run():
             else:
                 raise AssertionError("conditional geometric series report did not complete")
             # GTK passes the script character count to an API expecting UTF-8 bytes.
-            # Keep localized assertions in the page so injected code stays ASCII.
+            # Check language-independent card IDs in the page and keep injected code ASCII.
             assert window.evaluate_js("window.xianTestState().geometric")
             window.evaluate_js("""(() => {
                 document.getElementById('linear').click();
@@ -173,6 +180,9 @@ def run():
             }.items()
         },
     }
+    # Native menus are built once at startup. Use pywebview's English defaults.
+    if api.preferences().get("language") == "en":
+        labels = {}
     webview.start(self_test if testing else None, private_mode=True, localization=labels)
     api._runner.close()
     if testing:

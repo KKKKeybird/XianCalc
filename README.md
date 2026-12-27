@@ -8,6 +8,8 @@
 
 ![经典查询，输入框与数学示例](docs/classic.png)
 
+点击右上角的 **EN** 或 **中文** 即可切换语言，经典查询和工作台共用这一设置。首次启动默认中文，选择保存在本机的 `queries.json`。切换时保留输入和结果，两种界面均可输入中英文数学指令。系统原生菜单在下次启动时更新。
+
 ## 数学计算
 
 [数学计算速查](docs/mathematics.md) 收录可直接粘贴的中英文算例，涵盖方程组、常微分方程、数值计算、多元微积分、线性代数、函数级数和概率统计。经典查询中切换至「文本」，试试 `solve x+y=3, x-y=1`、`y''+y=0, y(0)=1, y'(0)=0` 或 `Eigenvalues[{{2,1},{1,2}}]`。
@@ -127,13 +129,15 @@ XianCalc (弦算) is an offline desktop calculator for symbolic algebra, calculu
 
 [Download a build](https://github.com/KKKKeybird/XianCalc/releases/latest) · [Report a problem](https://github.com/KKKKeybird/XianCalc/issues) · [MIT license](LICENSE)
 
-Select **文本** (text) to preview a query like `sum x^n/n from n=1 to infinity` or `solve x^2 <= 4`. Press Enter to calculate. The offline parser recognizes a limited set of Chinese and English patterns. In **公式** (formula) mode, use Tab to move between slots, Space to leave a fraction or exponent, and parentheses for grouped expressions such as `x^(n+1)`.
+Click **EN** in the top bar to switch from the default Chinese interface to English. Click **中文** to switch back. Both views share the preference, saved locally in `queries.json`. Switching keeps your input and results. Native menus update on the next launch.
+
+Select **Text** to preview a query like `sum x^n/n from n=1 to infinity` or `solve x^2 <= 4`. Press Enter to calculate. The offline parser recognizes a limited set of Chinese and English patterns. In **Formula** mode, use Tab to move between slots, Space to leave a fraction or exponent, and parentheses for grouped expressions such as `x^(n+1)`.
 
 See the [math reference](docs/mathematics.md) for worked input examples, including systems, ordinary differential equations, multivariate calculus, eigenvectors, numerical methods and probability distributions.
 
 ### Try a moving discontinuity
 
-Open **工作台** (workspace), click the workspace name and choose **示例 · 可去间断点**. At `a = 2` the graph has a hole at (2, 4). Change `a` to 3. Now `f(2) = 5` and the hole moves to (3, 6).
+Open **Workspace**, click the workspace name and choose **Example · Removable discontinuity**. At `a = 2` the graph has a hole at (2, 4). Change `a` to 3. Now `f(2) = 5` and the hole moves to (3, 6).
 
 ![Interactive workspace with a function and its derivative](docs/preview.png)
 

@@ -14,8 +14,8 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="XianCalc", console=Fa
           strip=False, upx=False, icon="Icon.icns" if mac else None)
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="XianCalc")
 if mac:
-    app = BUNDLE(coll, name="XianCalc.app", icon="Icon.icns", version="0.4.0",
+    app = BUNDLE(coll, name="XianCalc.app", icon="Icon.icns", version="0.5.0",
                  bundle_identifier="org.xiancalc.desktop",
-                 info_plist={"CFBundleDisplayName":"弦算", "CFBundleVersion":"5",
+                 info_plist={"CFBundleDisplayName":"弦算", "CFBundleVersion":"6",
                              "NSHumanReadableCopyright":"© 2026 XianCalc contributors",
                              "LSApplicationCategoryType":"public.app-category.education"})

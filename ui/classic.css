@@ -129,7 +129,7 @@ header {
   position: relative;
 }
 #formula.empty:after {
-  content: '输入数学表达式…';
+  content: attr(data-hint);
   position: absolute;
   left: 13px;
   top: 50%;
@@ -704,4 +704,32 @@ header {
 }
 #explore {
   padding-top: 18px;
+}
+
+#language {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+  padding-inline: 7px;
+}
+@media (max-width: 850px) {
+  .brand strong,
+  .brand + .rule {
+    display: none;
+  }
+}
+@media (max-width: 660px) {
+  .brand,
+  #prefs b,
+  #digits,
+  #views i {
+    display: none;
+  }
+  #views {
+    margin: 0;
+  }
+  #language {
+    padding-inline: 5px;
+  }
 }

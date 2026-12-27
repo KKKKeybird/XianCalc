@@ -62,9 +62,9 @@ def index_conditions(guards, index, lo, hi):
         try:
             invalid = s.Range(lo, hi + 1).intersect(s.S.Reals - guard.as_set())
         except (TypeError, NotImplementedError, ValueError):
-            raise InputError("无法确认求和或连乘范围内的定义域") from None
+            raise InputError("sumDomain") from None
         if invalid is not s.S.EmptySet:
-            raise InputError("范围内含未定义项或条件未确定")
+            raise InputError("rangeTerms")
     return conditions
 
 
@@ -88,15 +88,15 @@ def geometric_ratio(term, index):
 
 def infinite_sum(term, index, lo):
     if not lo.is_Integer:
-        raise InputError("无穷级数请指定整数下限")
+        raise InputError("integerLower")
     if abs(lo) > 10000:
-        raise InputError("无穷级数下限过大")
+        raise InputError("lowerTooLarge")
     verdict = classify(term, index, lo)
     ratio = geometric_ratio(term, index)
     if ratio is not None:
         first = term.subs(index, lo)
         if first.has(s.nan, s.zoo) or ratio.has(s.zoo, s.nan):
-            raise InputError("级数含未定义项")
+            raise InputError("seriesUndefined")
         if first.is_zero:
             return s.S.Zero, InfiniteSum(term, index, lo, s.true)
         num, den = ratio.as_numer_denom()
@@ -110,16 +110,16 @@ def infinite_sum(term, index, lo):
             zero = s.And(s.Ne(den, 0), s.Eq(first, 0))
             cond = s.Or(cond, zero)
             if len(term.free_symbols - {index}) <= 1:
-                verdict = Verdict(cond, s.false, "等比级数，首项为零或公比的绝对值小于 1")
+                verdict = Verdict(cond, s.false, "geometricTest")
         if cond is s.false:
-            raise InputError("等比级数发散，公比的绝对值必须小于 1")
+            raise InputError("geometricDiverges")
         result = s.S.Zero if only_zero or ratio == 1 else s.cancel(first / (1 - ratio))
         if zero is not s.false and result != 0:
             result = s.Piecewise((0, zero), (result, True))
         return result, InfiniteSum(term, index, lo, cond, ratio, verdict)
 
     if verdict and verdict.domain is s.false:
-        raise InputError("级数发散")
+        raise InputError("seriesDiverges")
     original = s.Sum(term, (index, lo, s.oo))
     if verdict and verdict.radius == 0:
         total = term.subs(index, 0) if lo == 0 else s.S.Zero
@@ -149,13 +149,13 @@ def infinite_sum(term, index, lo):
     )
     summand = term.xreplace({index: n})
     if summand.has(s.nan, s.zoo):
-        raise InputError("级数含未定义项")
+        raise InputError("seriesUndefined")
     try:
         result = s.summation(summand, (n, lo, s.oo)).xreplace({n: index})
     except (NotImplementedError, ValueError, TypeError, RecursionError):
         result = s.Sum(term, (index, lo, s.oo))
     if result in (s.oo, -s.oo) or isinstance(result, s.AccumBounds):
-        raise InputError("级数发散")
+        raise InputError("seriesDiverges")
     condition = s.true
     # SymPy often returns Piecewise((answer, condition), (original sum, True)).
     # The fallback means "unknown"; it is not an infinity in the answer.
@@ -260,11 +260,11 @@ def sum_cards(v, tex, complex_mode):
         try:
             valid = s.And(*v.guards).as_set()
             if isinstance(valid, (s.Interval, s.Union, s.FiniteSet)):
-                add("实数收敛区间" if info.geometric_criterion else "实数适用范围", tex(valid))
+                add("realInterval" if info.geometric_criterion else "realScope", tex(valid))
         except (TypeError, ValueError, NotImplementedError, AttributeError):
             pass
     if q is not None:
-        add("公比", "q=" + tex(q))
+        add("ratio", "q=" + tex(q))
         num, den = q.as_numer_denom()
         names = {a.name for a in term.free_symbols}
         name = next((letter for letter in "kmjN" if letter not in names), "k_1")
@@ -284,17 +284,17 @@ def sum_cards(v, tex, complex_mode):
             suffix += r",\quad " + r",\;".join(tex(g) for g in restrictions)
         partial = s.Sum(term, (n, lo, k))
         if neq is not s.false:
-            add("部分和", tex(partial) + "=" + tex(info.partial(k)) + suffix)
+            add("partialSum", tex(partial) + "=" + tex(info.partial(k)) + suffix)
         if neq is not s.true:
             case = s.Eq(den, num) if num.is_number else s.Eq(num, den)
             special = first * (k - lo + 1)
             if case is s.true:
-                add("部分和", tex(partial) + "=" + tex(special) + suffix)
+                add("partialSum", tex(partial) + "=" + tex(special) + suffix)
             elif case.lhs.is_Symbol and case.rhs.is_number:
                 special = special.subs(case.lhs, case.rhs)
             if case is not s.true:
                 add(
-                    "公比为 1",
+                    "ratioOne",
                     tex(case) + r"\quad\Longrightarrow\quad S_{" + tex(k) + "}=" + tex(special),
                 )
 
@@ -309,10 +309,10 @@ def sum_cards(v, tex, complex_mode):
                     base = -b.coeff(x) * x / center
                     expansion = (a / center) * s.Sum(base**n, (n, 0, s.oo))
                     add(
-                        "闭式在零点的展开",
+                        "expansionAtZero",
                         tex(v.expr) + "=" + tex(expansion) + r",\quad " + tex(s.Abs(base) < 1),
                     )
 
     if abs(lo) <= 1000:
-        add("前三项", r",\quad ".join(tex(term.subs(n, lo + i)) for i in range(3)))
+        add("firstTerms", r",\quad ".join(tex(term.subs(n, lo + i)) for i in range(3)))
     return cards

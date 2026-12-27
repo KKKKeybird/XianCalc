@@ -2,9 +2,15 @@
 
 import re
 
+from .messages import MESSAGES
+
 
 class InputError(ValueError):
-    pass
+    """Store a message key and optional format arguments, keeping str(exc) readable."""
+
+    def __str__(self):
+        key, *params = self.args
+        return MESSAGES[key][0].format(*params)
 
 
 UNARY = set(
@@ -98,7 +104,7 @@ TRANS = str.maketrans(
 
 def tokens(text):
     if not isinstance(text, str) or len(text) > 1024:
-        raise InputError("单行最多 1024 个字符")
+        raise InputError("lineLength")
     text = text.strip().strip("$").translate(TRANS)
     text = re.sub(r"(?<![a-zA-Z])sum_\(([a-zA-Z]=[^()]*)\)", r"sum_{\1}", text)
     if text.startswith((r"\(", r"\[")) and text.endswith((r"\)", r"\]")):
@@ -108,7 +114,7 @@ def tokens(text):
     text = re.sub(r"\\operatorname\s*\{\\mathrm\{([A-Za-z]+)\}\}", r"\\operatorname{\1}", text)
     for command in re.findall(r"\\operatorname\s*\{([A-Za-z]+)\}", text):
         if command not in COMMANDS:
-            raise InputError(f"暂不支持函数 {command}")
+            raise InputError("unsupportedFunction", command)
     text = re.sub(r"\\(?:operatorname|mathrm|mathit|text|mathbf)\s*\{([A-Za-z]+)\}", r" \1 ", text)
     text = re.sub(r"\\(?:,|;|:|!| |quad\b|qquad\b|thinspace\b)", " ", text)
     text = re.sub(
@@ -126,7 +132,7 @@ def tokens(text):
 
     text = text.replace(r"\%", "/100").replace("%", "/100")
     if r"\placeholder" in text:
-        raise InputError("请填完公式中的空格")
+        raise InputError("emptySlots")
     result = []
     pos = 0
     while pos < len(text):
@@ -135,20 +141,20 @@ def tokens(text):
             continue
         m = TOKEN.match(text, pos)
         if not m:
-            raise InputError(f"暂不支持符号 {text[pos]}")
+            raise InputError("unsupportedSymbol", text[pos])
         tok = m.group()
         pos = m.end()
         if tok.startswith("\\"):
             name = tok[1:]
             if name not in WORDS | {"frac"} and name not in ALIASES:
-                raise InputError(f"暂不支持命令 {tok}")
+                raise InputError("unsupportedCommand", tok)
             tok = ALIASES.get(name, name)
         if tok == "=" and result and result[-1] == ":":
             result[-1] = ":="
         else:
             result.append(tok)
     if len(result) > 320:
-        raise InputError("请将长公式拆成多行")
+        raise InputError("longFormula")
     return result
 
 
@@ -170,16 +176,16 @@ def split_relation(ts):
             depth -= 1
         elif t in ("=", ":=", "<", ">", "<=", ">=", "!=") and depth == 0:
             if split is not None:
-                raise InputError("请将多个关系式分行输入")
+                raise InputError("splitRelations")
             split = i
         if depth < 0:
-            raise InputError("请检查括号")
+            raise InputError("parentheses")
     if depth:
-        raise InputError("请补全括号")
+        raise InputError("closeParenthesis")
     if split is None:
         return [], "", ts
     if not split or split == len(ts) - 1:
-        raise InputError("请补全关系式")
+        raise InputError("incompleteRelation")
     return ts[:split], ts[split], ts[split + 1 :]
 
 
@@ -198,7 +204,9 @@ class Parser:
     def pop(self, expected=None):
         t = self.peek()
         if not t or (expected and t != expected):
-            raise InputError(f"缺少 {expected}" if expected else "请补全表达式")
+            if expected:
+                raise InputError("missing", expected)
+            raise InputError("incomplete")
         self.index += 1
         return t
 
@@ -211,13 +219,13 @@ class Parser:
     def parse(self):
         tree = self.expr()
         if self.peek():
-            raise InputError(f"请检查 {self.peek()} 附近的写法")
+            raise InputError("syntaxNear", self.peek())
         return tree
 
     def group(self):
         opening = self.pop()
         if opening not in CLOSE:
-            raise InputError("请使用括号")
+            raise InputError("useParentheses")
         body = self.expr()
         self.pop(CLOSE[opening])
         return body
@@ -267,7 +275,7 @@ class Parser:
                 break
             if op == "implicit":
                 if left[0] == "number" and NUMBER.fullmatch(self.peek()):
-                    raise InputError("两个数之间需要运算符")
+                    raise InputError("missingOperator")
                 op = "*"
             else:
                 self.pop()
@@ -283,13 +291,13 @@ class Parser:
             elif self.eat("^"):
                 hi = self.arg()
         if (lo is None) != (hi is None):
-            raise InputError("请同时给出上下限")
+            raise InputError("bothBounds")
         return [] if lo is None else [lo, hi]
 
     def atom(self, t):
         if NUMBER.fullmatch(t):
             if len(t) > 100:
-                raise InputError("单个数字最多 100 位")
+                raise InputError("numberLength")
             return ("number", t)
         if t in ("(", "{"):
             self.index -= 1
@@ -304,7 +312,7 @@ class Parser:
             if len(rows) == len(rows[0]) == 1:
                 return rows[0][0]
             if max(len(rows), len(rows[0])) > 10 or any(len(r) != len(rows[0]) for r in rows):
-                raise InputError("矩阵各行需等长，最多 10×10")
+                raise InputError("matrixSize")
             return ("matrix", tuple(tuple(r) for r in rows))
         if t == "|":
             body = self.expr()
@@ -372,7 +380,7 @@ class Parser:
             if base:
                 args.append(base)
             if power == ("neg", ("number", "1")) and t in {"sin", "cos", "tan"}:
-                raise InputError("请用 arcsin、arccos、arctan 或显式分数区分反函数与倒数")
+                raise InputError("inverseTrig")
             node = (ALIASES.get(t, t), *args)
             return ("^", node, power) if power else node
         if t in COMMANDS:
@@ -384,4 +392,4 @@ class Parser:
             if n or (t in self.functions and self.peek() == "("):
                 return ("call", t, n, self.group())
             return ("symbol", t)
-        raise InputError(f"请检查 {t} 附近的写法")
+        raise InputError("syntaxNear", t)

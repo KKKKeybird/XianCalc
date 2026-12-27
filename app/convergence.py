@@ -110,16 +110,14 @@ def _power(term, n, lo, variable):
         return Verdict(
             s.true,
             s.false,
-            "比值判别法，通项绝对值之比趋于 0",
-            "每个有界闭区间上一致收敛" if center is not None and variable.is_real else "",
+            "ratioZero",
+            "uniformBounded" if center is not None and variable.is_real else "",
             q,
             center,
             radius,
         )
     if factorial_degree > 0:
-        return Verdict(
-            s.Eq(q, 0), s.false, "比值判别法，非零底数处通项不趋于 0", "", q, center, radius
-        )
+        return Verdict(s.Eq(q, 0), s.false, "ratioNonzero", "", q, center, radius)
     if fact:
         # Balanced factorial products require an additional boundary analysis.
         return None
@@ -129,23 +127,23 @@ def _power(term, n, lo, variable):
     if decay > 1 or (decay == 1 and log_decay > 1):
         absolute = size <= 1
         conditional = s.false
-        reason = "边界上与收敛的 p 级数作极限比较"
+        reason = "pComparison"
         if variable is not None:
-            uniform = "由 Weierstrass 判别法，在整个收敛域上一致收敛"
+            uniform = "uniformWeierstrass"
     elif decay > 0 or (decay == 0 and log_decay > 0):
         absolute = size < 1
         conditional = s.And(s.Eq(size, 1), s.Ne(q, 1))
-        reason = "边界上按 p 级数与狄利克雷判别法分别检验"
+        reason = "boundaryDirichlet"
         if variable is not None:
-            uniform = "在收敛域中与公比 1 保持正距离的闭集上一致收敛"
+            uniform = "uniformAway"
     else:
         absolute = size < 1
         conditional = s.false
-        reason = "比值判别法，边界上通项不趋于 0"
+        reason = "ratioBoundary"
         if variable is not None:
-            uniform = "在收敛域内的任意紧集上一致收敛"
+            uniform = "uniformCompact"
     if log_decay:
-        reason = "边界用对数级数比较与狄利克雷判别法"
+        reason = "logComparison"
     if (
         variable is not None
         and center is not None
@@ -155,7 +153,7 @@ def _power(term, n, lo, variable):
         and center.is_real
         and q.expand().coeff(variable).is_real
     ):
-        uniform = "整个收敛域上不一致收敛。在与公比 1 保持正距离的闭集上一致收敛"
+        uniform = "nonuniform"
     return Verdict(absolute, conditional, reason, uniform, q, center, radius)
 
 
@@ -174,8 +172,8 @@ def _trigonometric(term, n, x, lo):
             return Verdict(
                 s.true,
                 s.false,
-                "三角函数的绝对值不超过 1，可用收敛的 p 级数控制",
-                "由 Weierstrass 判别法，在整个实轴上一致收敛",
+                "trigComparison",
+                "uniformRealWeierstrass",
             )
         zero = s.Eq(s.sin(x), 0) if func == s.sin else s.false
         if power > 0:
@@ -183,10 +181,10 @@ def _trigonometric(term, n, x, lo):
             return Verdict(
                 zero,
                 cond,
-                "狄利克雷判别法与三角函数平方的半角公式",
-                "在远离 2π 整数倍的闭区间上一致收敛",
+                "trigDirichlet",
+                "uniformTrig",
             )
-        return Verdict(zero, s.false, "通项必须趋于 0")
+        return Verdict(zero, s.false, "termTest")
     return None
 
 
@@ -205,14 +203,12 @@ def _classify(term, n, lo):
         return None
     x = next(iter(free), None)
     if term.is_zero:
-        return Verdict(s.true, s.false, "通项恒为零")
+        return Verdict(s.true, s.false, "zeroTerms")
     if x is not None:
         if lo >= 1:
             p = x if x.is_real else s.re(x)
             if term == n ** (-x):
-                return Verdict(
-                    p > 1, s.false, "p 级数判别法", "在实部不小于 1 + δ 的区域上一致收敛，δ > 0"
-                )
+                return Verdict(p > 1, s.false, "pTest", "uniformHalfPlane")
             if term in (
                 (-1) ** n * n ** (-x),
                 (-1) ** (n + 1) * n ** (-x),
@@ -221,14 +217,14 @@ def _classify(term, n, lo):
                 return Verdict(
                     p > 1,
                     s.And(p > 0, p <= 1),
-                    "交错级数与 p 级数判别法",
-                    "在任意 x ≥ δ > 0 上一致收敛" if x.is_real else "",
+                    "alternating",
+                    "uniformPositive" if x.is_real else "",
                 )
         trig = _trigonometric(term, n, x, lo)
         if trig:
             return trig
         if x.is_real and lo >= 1 and term == 1 / (n**2 + x**2):
-            return Verdict(s.true, s.false, "通项绝对值不超过 1/n²", "在整个实轴上一致收敛")
+            return Verdict(s.true, s.false, "squareBound", "uniformReal")
     return _power(term, n, lo, x)
 
 
@@ -244,10 +240,10 @@ def report(verdict, variable, guards, tex, complex_mode, restrictions=()):
 
     if variable is None:
         if verdict.conditional is s.true:
-            note("收敛类型", "条件收敛")
+            note("convergenceType", "conditional")
         elif verdict.absolute is s.true:
-            note("收敛类型", "绝对收敛")
-        note("判别依据", verdict.reason)
+            note("convergenceType", "absolute")
+        note("criterion", verdict.reason)
         return cards
 
     domain = s.And(*guards)
@@ -269,16 +265,16 @@ def report(verdict, variable, guards, tex, complex_mode, restrictions=()):
     valid = zone(domain)
     if not complex_mode and isinstance(valid, s.Set):
         formula(
-            "实数收敛区间"
+            "realInterval"
             if valid is not s.S.Reals and not isinstance(valid, s.FiniteSet)
-            else "收敛域",
+            else "convergenceDomain",
             valid,
         )
     else:
-        formula("收敛域", valid)
+        formula("convergenceDomain", valid)
     if verdict.radius is not None and verdict.center is not None:
         formula(
-            "中心与收敛半径",
+            "radius",
             tex(variable) + "_0=" + tex(verdict.center) + r",\qquad R=" + tex(verdict.radius),
         )
     absolute = (
@@ -286,11 +282,11 @@ def report(verdict, variable, guards, tex, complex_mode, restrictions=()):
     )
     conditional = zone(s.And(*restrictions, verdict.conditional))
     if absolute == valid and conditional is s.S.EmptySet:
-        note("收敛类型", "收敛域内均绝对收敛")
+        note("convergenceType", "absoluteEverywhere")
     elif absolute is not s.S.EmptySet:
-        formula("绝对收敛", absolute)
+        formula("absolute", absolute)
     if conditional is not s.S.EmptySet:
-        formula("条件收敛", conditional)
+        formula("conditional", conditional)
     if not complex_mode and isinstance(valid, s.Set):
         boundary = valid.boundary
         if isinstance(boundary, s.FiniteSet) and len(boundary) <= 4:
@@ -299,19 +295,19 @@ def report(verdict, variable, guards, tex, complex_mode, restrictions=()):
                     continue
                 result = domain.subs(variable, point)
                 if s.And(*restrictions).subs(variable, point) is s.false:
-                    status = "通项未定义"
+                    status = "undefinedTerm"
                 elif result is s.false:
-                    status = "发散"
+                    status = "divergent"
                 elif verdict.absolute.subs(variable, point) is s.true:
-                    status = "绝对收敛"
+                    status = "absolute"
                 elif verdict.conditional.subs(variable, point) is s.true:
-                    status = "条件收敛"
+                    status = "conditional"
                 else:
                     continue
                 cards.append(
-                    {"title": "边界点", "latex": tex(s.Eq(variable, point)), "text": status}
+                    {"title": "boundary", "latex": tex(s.Eq(variable, point)), "text": status}
                 )
-    note("判别依据", verdict.reason)
+    note("criterion", verdict.reason)
     if verdict.uniform and not restrictions:
-        note("一致收敛", verdict.uniform)
+        note("uniform", verdict.uniform)
     return cards

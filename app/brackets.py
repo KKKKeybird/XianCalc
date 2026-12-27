@@ -46,13 +46,13 @@ def split(text):
             start = i + 1
     parts.append(text[start:].strip())
     if level or not all(parts):
-        raise InputError("请检查方括号和参数")
+        raise InputError("bracketArgs")
     return parts
 
 
 def items(text):
     if not text.startswith("{") or not text.endswith("}"):
-        raise InputError("请用花括号列出参数")
+        raise InputError("braces")
     return split(text[1:-1])
 
 
@@ -86,7 +86,7 @@ def convert(name, args):
             params = items(bound) if bound.startswith("{") else [bound]
             if name == "Series":
                 if len(params) != 3 or not re.fullmatch(r"\d{1,2}", params[2]):
-                    raise InputError("请指定展开变量、中心和阶数")
+                    raise InputError("seriesArguments")
                 params[2] = str(int(params[2]) + 1)
             body = op + "(" + body + "," + ",".join(params) + ")"
         return body
@@ -98,13 +98,13 @@ def convert(name, args):
             equations = items(equations)
             variables = items(args[1])
             if {t for t in tokens(",".join(equations)) if is_variable(t)} != set(variables):
-                raise InputError("方程组请列出所有未知数")
+                raise InputError("allUnknowns")
             return ",".join(equations)
         sides = equations.split("=")
         if len(sides) == 2:
             return f"solve(({sides[0]})-({sides[1]}),{args[1]})"
     if name not in CALLS:
-        raise InputError(f"暂不支持该方括号写法 {name}")
+        raise InputError("unsupportedBracket", name)
     if name in {"Mean", "Median", "Variance", "StandardDeviation"} and len(args) == 1:
         args = items(args[0])
     elif name in {"Grad", "Curl", "Div", "Laplacian"} and len(args) == 2:
@@ -133,5 +133,5 @@ def translate(text):
                 text = text[: head.start()] + converted + text[i + 1 :]
                 break
         else:
-            raise InputError("请补全方括号")
-    raise InputError("嵌套指令过多")
+            raise InputError("closeBracket")
+    raise InputError("nesting")

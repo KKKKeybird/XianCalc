@@ -7,12 +7,13 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'"
     />
-    <title>弦算</title>
+    <title data-i18n="brand"></title>
     <link rel="stylesheet" href="vendor/mathlive-static.css" />
     <link rel="stylesheet" href="vendor/mathlive-fonts.css" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="classic.css" />
     <script defer src="vendor/mathlive.min.js"></script>
+    <script defer src="i18n.js"></script>
     <script defer src="graph.js"></script>
     <script defer src="editor.js"></script>
     <script defer src="classic.js"></script>
@@ -38,34 +39,42 @@
           />
           <circle cx="11" cy="26" r="2" fill="#b6fcea" />
         </svg>
-        <strong>弦算</strong>
+        <strong data-i18n="brand"></strong>
       </div>
       <span class="rule sheet-only"></span>
-      <button id="file" title="工作区菜单"><span id="title"></span><i data-i="down"></i></button>
-      <span id="saveState" title="工作区自动保存在本机"></span>
+      <button id="file" data-i18n-title="workspaceMenu">
+        <span id="title"></span><i data-i="down"></i>
+      </button>
+      <span id="saveState" data-i18n-title="autosave"></span>
       <div class="spacer"></div>
-      <div id="views" role="group" aria-label="切换视图">
-        <button id="classicMode" aria-pressed="true" title="经典查询 · ⌘/Ctrl 1">
-          <i data-i="search"></i>经典查询
+      <div id="views" role="group" data-i18n-aria-label="views">
+        <button id="classicMode" aria-pressed="true" data-i18n-title="classicShortcut">
+          <i data-i="search"></i><span data-i18n="classic"></span>
         </button>
-        <button id="workMode" aria-pressed="false" title="工作台 · ⌘/Ctrl 2">
-          <i data-i="layout"></i>工作台
+        <button id="workMode" aria-pressed="false" data-i18n-title="workShortcut">
+          <i data-i="layout"></i><span data-i18n="workspace"></span>
         </button>
       </div>
-      <button id="history" class="icon" title="查询历史" aria-label="查询历史">
+      <button id="history" class="icon" data-i18n-title="history" data-i18n-aria-label="history">
         <i data-i="history"></i>
       </button>
-      <button id="prefs" title="数学环境">
-        <span id="domain">实数</span><b>·</b><span id="digits">12 位</span><i data-i="down"></i>
+      <button id="prefs" data-i18n-title="settings">
+        <span id="domain"></span><b>·</b><span id="digits"></span><i data-i="down"></i>
       </button>
-      <button id="help" class="icon" title="帮助与示例" aria-label="帮助与示例">
+      <button
+        id="language"
+        data-i18n="switchLabel"
+        data-i18n-title="language"
+        data-i18n-aria-label="language"
+      ></button>
+      <button id="help" class="icon" data-i18n-title="help" data-i18n-aria-label="help">
         <i data-i="help"></i>
       </button>
-      <button id="toggle" class="icon" title="显示或隐藏侧栏" aria-label="显示或隐藏侧栏">
+      <button id="toggle" class="icon" data-i18n-title="sidebar" data-i18n-aria-label="sidebar">
         <i data-i="panel"></i>
       </button>
     </header>
-    <section id="classic" aria-label="经典查询">
+    <section id="classic" data-i18n-aria-label="classic">
       <div class="query-wrap">
         <div class="welcome" aria-hidden="true">
           <div class="wordmark">Xian<span>Calc</span></div>
@@ -76,28 +85,40 @@
             <input
               id="plain"
               type="text"
-              aria-label="文本查询"
+              data-i18n-aria-label="textQuery"
               spellcheck="false"
               autocomplete="off"
               maxlength="1024"
-              placeholder="例如 sum x^n/n from n=1 to infinity"
+              data-i18n-placeholder="exampleInput"
               hidden
             />
-            <button id="clearQuery" class="icon" aria-label="清空输入" title="清空输入" hidden>
+            <button
+              id="clearQuery"
+              class="icon"
+              data-i18n-aria-label="clearInput"
+              data-i18n-title="clearInput"
+              hidden
+            >
               <i data-i="close"></i>
             </button>
-            <button id="submitQuery" aria-label="计算" title="计算 · Enter">
+            <button
+              id="submitQuery"
+              data-i18n-aria-label="calculate"
+              data-i18n-title="submitShortcut"
+            >
               <i data-i="forward"></i>
             </button>
           </div>
           <div id="interpretation" hidden></div>
           <div id="queryDock">
-            <div class="entry-mode" role="group" aria-label="输入方式">
-              <button id="typeset" aria-pressed="true">公式</button>
-              <button id="linear" aria-pressed="false">文本</button>
+            <div class="entry-mode" role="group" data-i18n-aria-label="inputMode">
+              <button id="typeset" aria-pressed="true" data-i18n="formula"></button>
+              <button id="linear" aria-pressed="false" data-i18n="text"></button>
             </div>
             <div id="phraseTools" hidden></div>
-            <button id="querySource" title="编辑 LaTeX · ⌘/Ctrl L"><i data-i="code"></i>LaTeX</button>
+            <button id="querySource" data-i18n-title="sourceShortcut">
+              <i data-i="code"></i>LaTeX
+            </button>
           </div>
         </div>
         <div id="queryHint" class="entry-hint"></div>
@@ -105,8 +126,10 @@
         <div id="queryResults" aria-live="polite" hidden></div>
         <div id="explore">
           <div class="section-title">
-            <h2>示例</h2>
-            <button id="moreExamples"><i data-i="swap"></i>换一组</button>
+            <h2 data-i18n="examples"></h2>
+            <button id="moreExamples">
+              <i data-i="swap"></i><span data-i18n="moreExamples"></span>
+            </button>
           </div>
           <div id="sampleGrid"></div>
           <div id="recent" hidden></div>
@@ -116,43 +139,65 @@
     <main hidden>
       <section id="sheet">
         <div class="topbar">
-          <h2>表达式</h2>
+          <h2 data-i18n="expressions"></h2>
           <div class="spacer"></div>
-          <button id="source" title="编辑当前行的 LaTeX 源码"><i data-i="code"></i>LaTeX</button>
+          <button id="source" data-i18n-title="editRow"><i data-i="code"></i>LaTeX</button>
           <span class="rule"></span>
-          <button id="newRow" title="添加一行"><i data-i="plus"></i>添加</button>
+          <button id="newRow" data-i18n-title="addRow">
+            <i data-i="plus"></i><span data-i18n="add"></span>
+          </button>
         </div>
         <div id="scroller">
           <div id="rows"></div>
-          <button id="append"><i data-i="plus"></i>新表达式</button>
+          <button id="append"><i data-i="plus"></i><span data-i18n="newExpression"></span></button>
         </div>
-        <div id="status" hidden><span></span><button id="stop">取消</button></div>
+        <div id="status" hidden><span></span><button id="stop" data-i18n="cancel"></button></div>
         <div id="sheetHint" class="entry-hint"></div>
         <div id="dock">
           <div id="tools"></div>
-          <button id="keyboard" class="icon" title="数学键盘" aria-label="数学键盘">
+          <button
+            id="keyboard"
+            class="icon"
+            data-i18n-title="keyboard"
+            data-i18n-aria-label="keyboard"
+          >
             <i data-i="keyboard"></i>
           </button>
         </div>
       </section>
-      <div id="divider" role="separator" aria-label="调整两栏宽度"></div>
+      <div id="divider" role="separator" data-i18n-aria-label="resize"></div>
       <aside>
         <nav class="topbar">
-          <button data-tab="graph" class="active"><i data-i="plot"></i>图像</button>
-          <button data-tab="analysis"><i data-i="analytic"></i>分析</button>
-          <button data-tab="vars"><i data-i="vars"></i>变量</button>
+          <button data-tab="graph" class="active">
+            <i data-i="plot"></i><span data-i18n="graph"></span>
+          </button>
+          <button data-tab="analysis">
+            <i data-i="analytic"></i><span data-i18n="analysis"></span>
+          </button>
+          <button data-tab="vars"><i data-i="vars"></i><span data-i18n="variables"></span></button>
           <span class="spacer"></span>
-          <button id="hide" class="icon" title="收起面板" aria-label="收起面板">
+          <button
+            id="hide"
+            class="icon"
+            data-i18n-title="hidePanel"
+            data-i18n-aria-label="hidePanel"
+          >
             <i data-i="close"></i>
           </button>
         </nav>
         <div id="graph">
           <div id="viewport">
-            <canvas id="canvas" aria-label="函数图像，拖动平移，滚轮缩放"></canvas>
+            <canvas id="canvas" data-i18n-aria-label="canvas"></canvas>
             <div class="zoom">
-              <button id="zoomIn" title="放大" aria-label="放大"><i data-i="plus"></i></button>
-              <button id="zoomOut" title="缩小" aria-label="缩小"><i data-i="minus"></i></button>
-              <button id="home" title="重置坐标" aria-label="重置坐标"><i data-i="home"></i></button>
+              <button id="zoomIn" data-i18n-title="zoomIn" data-i18n-aria-label="zoomIn">
+                <i data-i="plus"></i>
+              </button>
+              <button id="zoomOut" data-i18n-title="zoomOut" data-i18n-aria-label="zoomOut">
+                <i data-i="minus"></i>
+              </button>
+              <button id="home" data-i18n-title="resetView" data-i18n-aria-label="resetView">
+                <i data-i="home"></i>
+              </button>
             </div>
             <div id="plotHint" hidden></div>
             <div id="coord" hidden></div>
@@ -160,8 +205,11 @@
           <div id="legend"></div>
           <div id="preview">
             <div class="preview-title">
-              <h3>函数分析</h3>
-              <span class="spacer"></span><button id="seeAll">全部分析<i data-i="right"></i></button>
+              <h3 data-i18n="functionAnalysis"></h3>
+              <span class="spacer"></span
+              ><button id="seeAll">
+                <span data-i18n="allAnalysis"></span><i data-i="right"></i>
+              </button>
             </div>
             <div id="quick"></div>
           </div>

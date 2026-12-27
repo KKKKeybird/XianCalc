@@ -113,7 +113,8 @@ class Plot {
     this.tip.hidden = !best;
     if (!best) return;
     const fmt = (n) => Number(n.toPrecision(5)).toString();
-    this.tip.textContent = (best.hole ? '空心点 ' : '≈ ') + '(' + fmt(best.x) + ', ' + fmt(best.y) + ')';
+    this.tip.textContent =
+      (best.hole ? t('hole') + ' ' : '≈ ') + '(' + fmt(best.x) + ', ' + fmt(best.y) + ')';
     this.tip.style.left = Math.max(5, Math.min(this.w - this.tip.offsetWidth - 6, u + 12)) + 'px';
     this.tip.style.top = Math.max(5, this.py(best.y) - 38) + 'px';
     if (!best.hole) this.dot(u, this.py(best.y), best.color, 'white', 5);
@@ -162,7 +163,8 @@ class Plot {
       for (let i = b; i <= b + h / (s * spacing); i++) {
         const v = Math.round(this.py(i * spacing)) + 0.5;
         line(0, v, w, v);
-        if (major && i !== 0 && v > 10) g.fillText(num(i), Math.max(31, Math.min(w - 5, axisX - 8)), v);
+        if (major && i !== 0 && v > 10)
+          g.fillText(num(i), Math.max(31, Math.min(w - 5, axisX - 8)), v);
       }
       g.stroke();
     };

@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from threading import Lock
 
+from .messages import present
+
 
 def _worker(pipe):
     from .worksheet import Worksheet, failure
@@ -28,7 +30,7 @@ def _worker(pipe):
                 raise ValueError("invalid query")
             pipe.send(sheet.handle(req))
         except Exception as exc:
-            pipe.send({"error": failure(exc)})
+            pipe.send(present({"error": failure(exc)}))
 
 
 class Runner:
@@ -78,11 +80,11 @@ class Runner:
                         return {"cancelled": True}
                     if time.monotonic() > end:
                         self._stop()
-                        return {"error": "计算超时，请简化表达式后重试"}
+                        return present({"error": "timeout"})
                 return self._pipe.recv()
             except (EOFError, BrokenPipeError, OSError):
                 self._stop()
-                return {"error": "计算进程已退出，可重新计算"}
+                return present({"error": "workerExit"})
 
 
 def data_dir():
@@ -160,7 +162,13 @@ def query_state(data):
         ):
             raise ValueError("无效的历史记录")
         clean.append({**opts, "latex": latex})
-    return {"view": data["view"], "history": clean, **settings(data)}
+    language = data.get("language")
+    return {
+        "view": data["view"],
+        "history": clean,
+        "language": language if language in ("zh-CN", "en") else "zh-CN",
+        **settings(data),
+    }
 
 
 def read(path):
@@ -183,6 +191,10 @@ def atomic_write(path, content):
             os.replace(f.name, path)
         finally:
             Path(f.name).unlink(missing_ok=True)
+
+
+def workspace_types(language):
+    return ("XianCalc workspace (*.xian)" if language == "en" else "弦算工作区 (*.xian)",)
 
 
 class Api:
@@ -214,10 +226,10 @@ class Api:
         except (ValueError, UnicodeError):
             # Keep malformed data recoverable instead of overwriting the only copy.
             self._storage.replace(self._storage.with_name(f"session-invalid-{time.time_ns()}.json"))
-            return {"error": "上次工作区无法读取，已将原文件改名保留"}
+            return present({"error": "sessionInvalid"})
         except OSError:
             self._storage = self._storage.with_name(f"session-recovered-{time.time_ns()}.json")
-            return {"error": "工作区不可读，当前编辑将另存为恢复文件"}
+            return present({"error": "sessionRecovery"})
 
     def autosave(self, doc, revision):
         with self._save_lock:
@@ -230,7 +242,7 @@ class Api:
             if self._query_file.exists() and self._query_file.stat().st_size < 200000:
                 return query_state(json.loads(self._query_file.read_text(encoding="utf-8")))
         except (ValueError, OSError, UnicodeError):
-            return {"error": "无法读取查询偏好，已使用默认设置"}
+            return present({"error": "preferencesInvalid"})
         return {}
 
     def save_preferences(self, data, revision):
@@ -239,12 +251,12 @@ class Api:
                 atomic_write(self._query_file, json.dumps(query_state(data), ensure_ascii=False))
                 self._query_revision = revision
 
-    def save(self, doc):
+    def save(self, doc, language="zh-CN"):
         import webview
 
-        name = re.sub(r'[\\/:*?"<>|]', "_", doc["name"] or "弦算") + ".xian"
+        name = re.sub(r'[\\/:*?"<>|]', "_", doc["name"] or "XianCalc") + ".xian"
         paths = self._window.create_file_dialog(
-            webview.FileDialog.SAVE, save_filename=name, file_types=("弦算工作区 (*.xian)",)
+            webview.FileDialog.SAVE, save_filename=name, file_types=workspace_types(language)
         )
         if not paths:
             return False
@@ -252,11 +264,11 @@ class Api:
         write(path, doc)
         return True
 
-    def load(self):
+    def load(self, language="zh-CN"):
         import webview
 
         paths = self._window.create_file_dialog(
-            webview.FileDialog.OPEN, file_types=("弦算工作区 (*.xian)",)
+            webview.FileDialog.OPEN, file_types=workspace_types(language)
         )
         if paths:
             return read(Path(paths[0]))
