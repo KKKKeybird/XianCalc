@@ -8,6 +8,7 @@ import sympy as s
 
 from .mathcore import Environment, Function, Value, root_set, simplified, symbol, value
 from .parser import InputError, Parser, is_variable, split_relation, tokens
+from .sums import sum_cards
 
 
 def tex(expr):
@@ -138,10 +139,16 @@ def evaluate_line(text, mode, env, digits):
         guards=details(answer),
         name=name,
     )
+    if answer.series:
+        output["infiniteSum"] = True
+        if answer.series.geometric_criterion and answer.series.condition is not s.true:
+            output["convergence"] = True
     if answer.constant and not expr.has(s.Integral):
         output["exact"] += r" + C"
     if expr.has(s.ConditionSet, s.Integral, s.Sum, s.Product, s.Limit, s.Derivative):
         output["note"] = "未完全求出，保留符号形式"
+    if answer.series and expr.has(s.Sum):
+        output["note"] = "尚未求出闭式，无法据此判断收敛性"
     if expr is s.S.EmptySet:
         output["note"] = "当前数域无解"
     free = graph.expr.free_symbols.union(*(g.free_symbols for g in graph.guards))
@@ -340,6 +347,8 @@ class Worksheet:
             return {"cards": followups(self.entries[0], self.keys[0][0], *self.opts)}
         if req["action"] == "analyze":
             e = self.entries[req["index"]]
+            if e.answer and e.answer.series:
+                return {"cards": sum_cards(e.answer, tex, self.opts[0])}
             return {"cards": analysis(e.plot, e.var, self.opts[0]) if e.plot else []}
         if req["action"] == "plot":
             left, right = float(req["left"]), float(req["right"])

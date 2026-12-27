@@ -88,8 +88,21 @@ def run():
             window.evaluate_js("document.getElementById('classicMode').click()")
             assert window.evaluate_js("window.xianTestState().report")
             assert api.preferences()["history"][0]["latex"] == "x^3-3x+2"
+            window.evaluate_js("document.querySelector('#clearQuery').click()")
+            window.evaluate_js("document.querySelector('#moreExamples').click()")
+            window.evaluate_js("document.querySelector('.sample:last-child').click()")
+            for _ in range(120):
+                if window.evaluate_js(
+                    "!!document.querySelector('.query-conditions') && !!document.querySelector('.result-pod')"
+                ):
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("conditional geometric series report did not complete")
+            assert window.evaluate_js("""document.querySelector('.query-conditions').innerText.includes('收敛条件') &&
+                document.querySelector('#queryResults').innerText.includes('部分和')""")
             print(
-                "PASS: query report, switch, native WebView, local fonts, worker, plot, edit, session",
+                "PASS: conditional series, query report, switch, native WebView, local fonts, worker, plot, edit, session",
                 flush=True,
             )
             checks.append(True)

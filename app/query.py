@@ -8,6 +8,7 @@ import sympy as s
 
 from .mathcore import Environment
 from .parser import Parser, split_relation, tokens
+from .sums import sum_cards
 from .worksheet import analysis, approx, evaluate_line, tex
 
 
@@ -37,6 +38,9 @@ def followups(entry, latex, complex_mode, digits):
                 cards.append({"title": title, "latex": text})
         except (ValueError, TypeError, NotImplementedError, ArithmeticError, AttributeError):
             return
+
+    if answer.series:
+        return sum_cards(answer, tex, complex_mode)
 
     if isinstance(expr, s.Set):
         if isinstance(expr, s.FiniteSet) and len(expr) <= 12 and all(e.is_number for e in expr):

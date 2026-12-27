@@ -294,7 +294,7 @@ async function analyze() {
   const id = ++analysisId;
   cards = [];
   renderAnalysis();
-  if (!output().axis || dirty) return;
+  if ((!output().axis && !output().infiniteSum) || dirty) return;
   analyzing = true;
   const reply = await request('analyze', { index: doc.active });
   if (id !== analysisId) return;
@@ -489,7 +489,12 @@ function showResult(r, i) {
         .pop()
         .replace(/\s|[{}]/g, '') === r.exact.replace(/\s|[{}]/g, '');
     if (!redundant) {
-      const b = btn('', () => copy(r.exact), null, 'answer-value');
+      const b = btn(
+        '',
+        () => copy(r.exact + (r.guards ? ',\\quad ' + r.guards : '')),
+        null,
+        'answer-value',
+      );
       b.title = '复制结果 LaTeX';
       b.append(math((r.kind === 'equation' ? '' : '=\\;') + r.exact));
       answer.append(b);
@@ -662,7 +667,13 @@ function editLatex(initial, apply, label = '应用') {
         area.reportValidity();
         return false;
       }
-      apply(area.value.trim().replace(/^\$+|\$+$/g, ''));
+      const raw = area.value.trim().replace(/^\$+|\$+$/g, '');
+      // Normalize copied Sum[Power[x,-n],{n,1,+∞}] to an editable math field.
+      const formula = raw.replace(
+        /^Sum\[\s*Power\[\s*([A-Za-z])\s*,\s*(-?[A-Za-z])\s*\]\s*,\s*\{\s*([A-Za-z])\s*,\s*(-?\d+)\s*,\s*\+?(?:∞|Infinity)\s*\}\s*\]$/,
+        '\\sum_{$3=$4}^{+\\infty}$1^{$2}',
+      );
+      apply(formula);
     },
     label,
   );
@@ -679,9 +690,15 @@ function renderAnalysis(message = '') {
     const label = make('div', 'featured');
     label.append(make('small', '', '当前表达式'), math(current().latex));
     pane.append(label);
-    if (r.guards) pane.append(card('成立条件', r.guards));
+    if (r.guards) pane.append(card(r.convergence ? '收敛条件' : '成立条件', r.guards));
   }
-  if (r.axis) {
+  if (r.infiniteSum) {
+    summary.append(card('无穷和', r.exact));
+    pane.append(card('无穷和', r.exact));
+    if (r.guards) summary.append(card(r.convergence ? '收敛条件' : '成立条件', r.guards));
+    else if (r.approx) summary.append(card('数值近似', r.approx));
+    for (const c of cards) pane.append(card(c.title, c.latex, true));
+  } else if (r.axis) {
     const names = ['零点', '驻点横坐标', '一阶导数', '二阶导数', '实数连续区间'];
     const picks = names
       .map((t) => cards.find((c) => c.title === t))
@@ -831,6 +848,7 @@ function help() {
     ['高阶导数', '\\frac{d^2}{dx^2}\\sin(x)'],
     ['定积分', '\\int_0^1 x^2\\,dx'],
     ['极限', '\\lim_{x\\to 0}\\frac{\\sin(x)}{x}'],
+    ['函数级数', '\\sum_{n=1}^{+\\infty}x^{-n}'],
     ['级数', '\\sum_{n=1}^{\\infty}\\frac{1}{n^2}'],
     ['方程', 'x^2-5x+6=0'],
     ['行列式', '\\operatorname{det}([1,2;3,4])'],
@@ -856,7 +874,7 @@ function help() {
       'hint',
       '逐行引用上文，变量名为单字母。e、i、π 为常量，ln 和 log 默认为自然对数。建议明确使用括号。支持常用 LaTeX 数学子集。',
     ),
-    make('p', 'hint', '弦算 XianCalc · 0.2.0　离线计算 · SymPy / MathLive'),
+    make('p', 'hint', '弦算 XianCalc · 0.2.1　离线计算 · SymPy / MathLive'),
   );
   modal('使用帮助', box);
 }

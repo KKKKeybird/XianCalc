@@ -64,6 +64,7 @@ TRANS = str.maketrans(
         "−": "-",
         "π": "pi",
         "∞": "oo",
+        "∑": "sum",
         "√": r"\sqrt ",
         "²": "^2",
         "³": "^3",
@@ -78,6 +79,7 @@ def tokens(text):
     if not isinstance(text, str) or len(text) > 1024:
         raise InputError("单行最多 1024 个字符")
     text = text.strip().strip("$").translate(TRANS)
+    text = re.sub(r"(?<![a-zA-Z])sum_\(([a-zA-Z]=[^()]*)\)", r"sum_{\1}", text)
     if text.startswith((r"\(", r"\[")) and text.endswith((r"\)", r"\]")):
         text = text[2:-2]
     text = re.sub(r"\\(?:bigg?|Bigg?)[lr]?(?=[(\[)\]])", "", text)

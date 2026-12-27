@@ -86,8 +86,22 @@ def main():
             "!classic.busy && document.querySelectorAll('.result-pod').length==6"
         )
         page.screenshot(path=out / "matrix.png")
+        page.locator("#querySource").click()
+        page.locator("textarea").fill("Sum[Power[x,-n],{n,1,+∞}]")
+        page.locator("dialog .primary").click()
+        page.wait_for_function(
+            "!classic.busy && classic.row?.convergence && !!document.querySelector('.query-conditions')"
+        )
+        assert page.evaluate(r"classic.row.exact==='\\frac{1}{x - 1}'")
+        assert "部分和" in page.locator("#queryResults").inner_text()
+        assert "收敛条件" in page.locator(".query-conditions").inner_text()
+        assert not page.locator("aside").is_visible()
+        page.wait_for_timeout(250)
+        page.screenshot(path=out / "function-series.png")
+        page.locator(".answer-pod .query-copy").click()
+        assert "> 1" in page.evaluate("window.copied")
         page.locator("#history").click()
-        assert page.locator(".history-line").count() == 4
+        assert page.locator(".history-line").count() == 5
         page.locator(".history-line .history-item").last.click()
         page.wait_for_function("!classic.busy && classic.latex.includes('x^3')")
         assert page.evaluate("!window.actions.includes('plot') && !window.lastDoc")

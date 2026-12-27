@@ -166,7 +166,7 @@ class ClassicQuery {
         ['复数解', 'x^2+1=0', 'orange'],
         ['根式', '\\sqrt{48}+\\sqrt{27}', 'blue'],
         ['三角函数', '\\sin\\left(\\frac{\\pi}{3}\\right)', 'rose'],
-        ['质因数分解', '2026', 'indigo'],
+        ['函数级数', '\\sum_{n=1}^{+\\infty}x^{-n}', 'indigo'],
       ],
     ];
     const grid = $('#sampleGrid');
@@ -358,7 +358,7 @@ class ClassicQuery {
         series: '级数展开',
         check: '等式验证',
       }[row.kind] || '结果';
-    head.append(make('h2', '', label));
+    head.append(make('h2', '', row.infiniteSum ? '无穷和' : label));
     const tools = make('div', 'result-tools');
     const latex = this.latex;
     tools.append(
@@ -379,7 +379,8 @@ class ClassicQuery {
         'transfer',
       ),
     );
-    if (row.exact) tools.append(this.copyButton(row.exact));
+    if (row.exact)
+      tools.append(this.copyButton(row.exact + (row.guards ? ',\\quad ' + row.guards : '')));
     head.append(tools);
     box.append(head);
     const main = make('div', 'primary-answer');
@@ -393,7 +394,10 @@ class ClassicQuery {
     }
     if (row.guards) {
       const restrictions = make('div', 'query-conditions');
-      restrictions.append(make('small', '', '成立条件'), math(row.guards));
+      restrictions.append(
+        make('small', '', row.convergence ? '收敛条件' : '成立条件'),
+        math(row.guards),
+      );
       box.append(restrictions);
     }
     if (row.note) box.append(make('p', 'hint', row.note));

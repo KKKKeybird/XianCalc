@@ -6,6 +6,7 @@ from functools import lru_cache
 import sympy as s
 
 from .parser import InputError, is_variable
+from .sums import InfiniteSum, index_conditions, infinite_sum
 
 CONSTANTS = {"e": s.E, "i": s.I, "pi": s.pi, "oo": s.oo}
 FUNCTION = {
@@ -36,10 +37,21 @@ def bounded_int(x, lower=0, upper=30):
     return int(x)
 
 
+def unbound_infinity(expr):
+    """An unevaluated sum can contain infinity in its limits without diverging."""
+    if not expr.has(s.oo, -s.oo):
+        return False
+    if expr in (s.oo, -s.oo):
+        return True
+    if isinstance(expr, s.Sum):
+        return unbound_infinity(expr.function)
+    return any(unbound_infinity(arg) for arg in expr.args)
+
+
 def check(expr):
     if expr.has(s.zoo, s.nan):
         raise InputError("在此处未定义")
-    if not isinstance(expr, s.Set) and expr.has(s.oo, -s.oo) and expr not in (s.oo, -s.oo):
+    if not isinstance(expr, s.Set) and expr not in (s.oo, -s.oo) and unbound_infinity(expr):
         raise InputError("结果含无穷量，请检查是否收敛")
     if any(abs(int(v)).bit_length() > 8192 for v in expr.atoms(s.Integer)):
         raise InputError("精确结果过大，请减小参数")
@@ -53,6 +65,7 @@ class Value:
     expr: s.Basic
     guards: tuple = ()
     constant: bool = False
+    series: InfiniteSum | None = None
 
     def replace(self, x, new):
         return value(self.expr.subs(x, new), [g.subs(x, new) for g in self.guards], self.constant)
@@ -64,18 +77,18 @@ class Function:
     value: Value
 
 
-def value(expr, guards=(), constant=False):
+def value(expr, guards=(), constant=False, series=None):
     guards = tuple(dict.fromkeys(g for g in guards if g is not s.true))
     if any(g is s.false for g in guards):
         raise InputError("在此处未定义，超出原式定义域")
     if len(guards) > 64:
         raise InputError("条件过多，请拆分计算")
-    return Value(check(expr), guards, constant)
+    return Value(check(expr), guards, constant, series)
 
 
 def simplified(v):
     e = v.expr
-    if e.is_Matrix or isinstance(e, s.Set) or e.has(s.Order) or e.is_Atom:
+    if v.series or e.is_Matrix or isinstance(e, s.Set) or e.has(s.Order) or e.is_Atom:
         return v
     if e.is_rational_function() and e.free_symbols and s.denom(e) != 1:
         e = s.cancel(e)
@@ -188,16 +201,14 @@ class Environment:
                                 raise InputError("积分区间超出实数定义域")
                     result = s.integrate(expr, (x, *params))
                 else:
-                    for guard in guards:
-                        if x in guard.free_symbols:
-                            try:
-                                invalid = s.Range(params[0], params[1] + 1).intersect(
-                                    s.S.Reals - guard.as_set()
-                                )
-                            except (TypeError, NotImplementedError, ValueError):
-                                raise InputError("无法确认求和或连乘范围内的定义域")
-                            if invalid is not s.S.EmptySet:
-                                raise InputError("范围内含未定义项或条件未确定")
+                    is_series = op == "sum" and params[1] is s.oo
+                    outside = index_conditions(guards, x, *params)
+                    if is_series:
+                        result, info = infinite_sum(expr, x, params[0])
+                        if info.ratio is not None:
+                            _, den = info.ratio.as_numer_denom()
+                            outside = [g for g in outside if g != s.Ne(den, 0)]
+                        return value(result, [info.condition, *outside, *rest], series=info)
                     result = (s.summation if op == "sum" else s.product)(expr, (x, *params))
                 if result in (s.oo, -s.oo):
                     raise InputError("结果发散")
