@@ -62,7 +62,7 @@ jobs:
           codesign --verify --strict --deep "$bundle"
           "$bundle/Contents/MacOS/XianCalc" --self-test
           mkdir -p artifacts
-          ditto -c -k --keepParent --norsrc "$bundle" "artifacts/XianCalc-0.3.0-macOS-$(uname -m).zip"
+          ditto -c -k --keepParent --norsrc "$bundle" "artifacts/XianCalc-0.4.0-macOS-$(uname -m).zip"
         env:
           TMPDIR: ${{ runner.temp }}
       - name: Build Windows executable and test both modes
@@ -80,7 +80,7 @@ jobs:
           if (!$p.WaitForExit(120000)) { throw 'Window smoke test timed out' }
           if ($p.ExitCode -ne 0) { throw "Native check failed with exit code $($p.ExitCode)" }
           New-Item -ItemType Directory -Path artifacts | Out-Null
-          Compress-Archive -Path $app.Directory.FullName -DestinationPath artifacts/XianCalc-0.3.0-Windows-x64.zip
+          Compress-Archive -Path $app.Directory.FullName -DestinationPath artifacts/XianCalc-0.4.0-Windows-x64.zip
       - name: Build Linux deb and test the installed launcher
         if: runner.os == 'Linux'
         run: |

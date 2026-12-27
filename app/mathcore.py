@@ -5,6 +5,8 @@ from functools import lru_cache
 
 import sympy as s
 
+from . import calculus as calc
+from . import operators as ops
 from .parser import InputError, is_variable
 from .sums import InfiniteSum, index_conditions, infinite_sum
 
@@ -83,12 +85,21 @@ def value(expr, guards=(), constant=False, series=None):
         raise InputError("在此处未定义，超出原式定义域")
     if len(guards) > 64:
         raise InputError("条件过多，请拆分计算")
+    if isinstance(expr, s.MatrixBase):
+        expr = s.ImmutableMatrix(expr)
     return Value(check(expr), guards, constant, series)
 
 
 def simplified(v):
     e = v.expr
-    if v.series or e.is_Matrix or isinstance(e, s.Set) or e.has(s.Order) or e.is_Atom:
+    if (
+        v.series
+        or isinstance(e, s.Tuple)
+        or e.is_Matrix
+        or isinstance(e, s.Set)
+        or e.has(s.Order)
+        or e.is_Atom
+    ):
         return v
     if e.is_rational_function() and e.free_symbols and s.denom(e) != 1:
         e = s.cancel(e)
@@ -123,13 +134,14 @@ def variable_of(node, complex_mode):
 
 
 class Environment:
-    def __init__(self, complex_mode=False):
+    def __init__(self, complex_mode=False, digits=12):
+        self.digits = digits
         self.complex = complex_mode
         self.names = {}
         self.functions = {}
 
     def copy(self):
-        other = Environment(self.complex)
+        other = Environment(self.complex, self.digits)
         other.names = self.names.copy()
         other.functions = self.functions.copy()
         return other
@@ -162,11 +174,42 @@ class Environment:
                 v = value(s.diff(v.expr, f.var, n), v.guards)
             v = v.replace(f.var, a.expr)
             return value(v.expr, v.guards + a.guards)
-        if op in ("diff", "int", "sum", "prod", "limit", "solve", "series"):
+        if op in calc.VECTOR:
+            if len(args) < 2:
+                raise InputError("请在表达式后列出坐标，例如 grad(x*y,x,y)")
+            xs = [variable_of(a, self.complex) for a in args[1:]]
+            body = self.evaluate(args[0], locals_ | {x.name for x in xs})
+            return value(calc.multivariate(op, body.expr, xs), body.guards)
+        if op == "resultant" and len(args) == 3:
+            x = variable_of(args[2], self.complex)
+            a, b = [self.evaluate(t, locals_ | {x.name}) for t in args[:2]]
+            return value(s.resultant(a.expr, b.expr, x), a.guards + b.guards)
+        if op in ("diff", "int", "sum", "prod", "limit", "solve", "series") or op in calc.SCALAR:
             if len(args) < 2:
                 raise InputError("请指定表达式和变量，例如 diff(x^2,x)")
             x = variable_of(args[1], self.complex)
             body = self.evaluate(args[0], locals_ | {x.name})
+            if op in ("laplace", "invlaplace") and len(args) == 3:
+                y = variable_of(args[2], self.complex)
+                if (
+                    x == y
+                    or body.expr.has(y)
+                    or any(
+                        op == "laplace" or not isinstance(g, s.Unequality) or g.free_symbols != {x}
+                        for g in body.guards
+                    )
+                ):
+                    raise InputError("请选取独立的变换变量，并检查原式定义域")
+                if op == "laplace":
+                    transform, abscissa, condition = s.laplace_transform(body.expr, x, y)
+                    if transform.has(s.LaplaceTransform):
+                        raise InputError("未求出拉普拉斯变换")
+                    real = s.re(y)
+                    return value(transform, [real > abscissa, condition])
+                result = s.inverse_laplace_transform(body.expr, x, y)
+                if result.has(s.InverseLaplaceTransform):
+                    raise InputError("未求出逆拉普拉斯变换")
+                return value(result, [y > 0] if y.is_real else [])
             extras = [self.evaluate(a, locals_) for a in args[2:]]
             params = [a.expr for a in extras]
             rest = [g for a in extras for g in a.guards]
@@ -183,23 +226,7 @@ class Environment:
                     raise InputError("上下限不能含有当前积分或求和变量")
                 if op == "int":
                     expr = simplified(body).expr
-                    # A real pole inside a finite interval needs separate improper integrals.
-                    if all(p.is_finite and p.is_real and p.is_number for p in params):
-                        interval = s.Interval(s.Min(*params), s.Max(*params))
-                        for guard in guards:
-                            if guard.free_symbols != {x}:
-                                continue
-                            if isinstance(guard, s.Unequality):
-                                zeros = s.solveset(guard.lhs - guard.rhs, x, interval)
-                                if zeros is s.S.EmptySet:
-                                    continue
-                                if not isinstance(zeros, s.FiniteSet) or any(
-                                    expr.subs(x, z).is_finite is not True for z in zeros
-                                ):
-                                    raise InputError("区间内存在奇点，请分段检查反常积分")
-                            elif not interval.is_subset(guard.as_set()):
-                                raise InputError("积分区间超出实数定义域")
-                    result = s.integrate(expr, (x, *params))
+                    result = calc.integrate_checked(body, expr, x, *params)
                 else:
                     is_series = op == "sum" and params[1] is s.oo
                     outside = index_conditions(guards, x, *params)
@@ -213,20 +240,34 @@ class Environment:
                 if result in (s.oo, -s.oo):
                     raise InputError("结果发散")
                 return value(result, outside + rest)
-            if op == "limit" and len(params) == 1:
-                point = params[0]
-                if point in (s.oo, -s.oo):
-                    result = s.limit(expr, x, point)
-                else:
-                    left, right = (s.limit(expr, x, point, dir=d) for d in ("-", "+"))
-                    if left != right:
-                        if left.has(s.Limit) or right.has(s.Limit):
-                            raise InputError("未能求出双侧极限")
-                        if (left - right).is_zero is False or {left, right} == {s.oo, -s.oo}:
-                            raise InputError("左右极限不同，双侧极限不存在")
-                        raise InputError("无法确认左右极限相等")
-                    result = left
-                return value(result, outside + rest)
+            if op in ("limit", "leftlim", "rightlim") and len(params) == 1:
+                side = {"leftlim": "-", "rightlim": "+"}.get(op)
+                return value(calc.limit_at(body, x, params[0], side), outside + rest)
+            if op in ("nsolve", "nint"):
+                if self.complex:
+                    raise InputError("数值求根和积分请使用实数模式")
+                return value(calc.numeric(body, x, params, op, self.digits), outside + rest)
+            if op in ("domain", "range", "critical", "minimize", "maximize") and len(params) in (
+                0,
+                2,
+            ):
+                if self.complex or any(
+                    p.is_extended_real is not True or not p.is_number for p in params
+                ):
+                    raise InputError("请使用实数模式和实数区间")
+                interval = s.Interval(*params) if params else s.S.Reals
+                if interval is s.S.EmptySet:
+                    raise InputError("区间下限不能大于上限")
+                result = (
+                    calc.real_domain(body, x, interval)
+                    if op == "domain"
+                    else calc.extrema(body, x, interval, op)
+                )
+                return value(result, rest)
+            if op == "apart" and not params:
+                return value(s.apart(expr, x), guards)
+            if op == "discriminant" and not params and expr.is_polynomial(x):
+                return value(s.discriminant(expr, x), guards)
             if op == "solve" and not params:
                 return value(root_set(body, x, self.complex), outside)
             if op == "series" and len(params) == 2:
@@ -241,7 +282,34 @@ class Environment:
         a = numbers[0]
         if any(isinstance(z, s.Set) for z in numbers):
             raise InputError("解集不能直接参与算术运算")
-        if op in ("mean", "median", "variance", "stdev"):
+        if op in ops.LINEAR:
+            result = ops.linear(op, numbers)
+        elif op in ops.STATS:
+            result = ops.stats(op, numbers, bounded_int)
+        elif op in ops.SPECIAL and len(args) == 1:
+            if not self.complex and op == "acosh":
+                guards.append(a >= 1)
+            if not self.complex and op == "atanh":
+                guards.append(s.Abs(a) < 1)
+            if op == "tand":
+                guards.append(s.Ne(s.cos(a * s.pi / 180), 0))
+            result = ops.SPECIAL[op](a)
+        elif op in ("Gamma", "zeta") and len(args) == 1:
+            if a.is_Integer:
+                bounded_int(a, -500, 500)
+            if op == "zeta":
+                guards.append(s.Ne(a, 1))
+                result = s.zeta(a)
+            else:
+                result = s.gamma(a)
+        elif op in ("besselj", "bessely", "betaFn") and len(args) == 2:
+            result = {"besselj": s.besselj, "bessely": s.bessely, "betaFn": s.beta}[op](*numbers)
+        elif op == "modulus" and len(args) == 2:
+            guards.append(s.Ne(numbers[1], 0))
+            result = s.Mod(*numbers)
+        elif op == "permutations" and len(args) == 2:
+            result = s.ff(bounded_int(a, 0, 1000), bounded_int(numbers[1], 0, 1000))
+        elif op in ("mean", "median", "variance", "stdev"):
             if any(
                 not z.is_number or z.is_real is not True or z.is_finite is not True for z in numbers
             ):

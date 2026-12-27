@@ -8,6 +8,10 @@
 
 ![经典查询，输入框与数学示例](docs/classic.png)
 
+## 数学计算
+
+[数学计算速查](docs/mathematics.md) 收录可直接粘贴的中英文算例，涵盖方程组、常微分方程、数值计算、多元微积分、线性代数、函数级数和概率统计。经典查询中切换至「文本」，试试 `solve x+y=3, x-y=1`、`y''+y=0, y(0)=1, y'(0)=0` 或 `Eigenvalues[{{2,1},{1,2}}]`。
+
 ## 经典查询
 
 首次启动进入单栏查询。按 Enter 计算，Esc 取消。也可以点下方示例或用「LaTeX」粘贴公式。每次查询都独立求值，结果从上往下排列，整个页面不显示绘图面板。
@@ -24,7 +28,7 @@
 - **公式**　连续输入 `1/2+1/3`、`x^12+1` 或 `x^-n`。分母和指数里需要加减时写成 `1/(2+3)`、`x^(n+1)`。空格离开当前层，Tab 和 Shift + Tab 在待填位置间跳转。输入 `sum` 后打 `oo` 填入无穷，按 Tab 输入通项。
 - **文本**　点击「文本」，或把一整行纯文本粘贴到空查询框。先核对「解析为」中的公式，按 Enter 计算。可用 `求导 x^3`、`integrate sin(x) from 0 to pi`、`solve x^2 <= 4` 和 `sum x^n/n from n=1 to infinity`。支持固定的中英文写法，自由问句暂不支持。切回「公式」时会保留尚未完成的文本草稿，当前公式不变时可切回继续。
 - **统计和组合**　`mean(1,2,3)`、`median(1,2,3)`、`variance(1,2,3)`、`stdev(1,2,3)` 的输入为有限实数，方差和标准差按总体计算。试试 `gcd(18,24)`、`lcm(18,24)` 或 `6 choose 2`。
-- **不等式**　支持部分单变量实数不等式，保留显式分母带来的限制。多变量、连续比较和一般周期不等式暂不支持。
+- **不等式**　支持部分单变量实数不等式，保留显式分母带来的限制。可以连写如 `-1<2x+1<=5`。多变量和一般周期不等式暂不支持。
 
 ![文本查询与幂级数收敛域](docs/series.png)
 
@@ -67,8 +71,8 @@
 
 - 逐行使用前文定义。修改前文会重算后续内容。下文重新定义只影响该行之后。未定义的单字母函数记号如 g(x) 可能按 g 乘 x 解释，请先定义函数。使用单字母变量，e、i、π 为常量。多字母一般按连乘处理。分数、幂和参数建议显式分组。
 - 左侧为单字母或一元函数名的等式默认按定义处理，可以通过行末菜单改为方程。优先对 x 求解，多变量建议用 solve 明确指定变量。方程的图像画左边减右边。当前采用弧度，ln 和 log 默认是自然对数，指定底数可写 log(8,2)。
-- 默认实数，可切换复数。输入的有限小数按精确十进制数处理。近似值可设 3–100 位有效数字，显示位数不保证误差界。数值积分、数值求根的专用控制、一般假设系统和形式化证明留在后续阶段。
-- 支持常见数学 LaTeX 子集，暂不支持任意宏、多个自变量的函数定义、通用方程组与通用隐式曲线。MathLive 可显示的语法比计算器可求值的语法多。遇到歧义先检查分组与计算结果。
+- 默认实数，可切换复数。输入的有限小数按精确十进制数处理。近似值可设 3–100 位有效数字，显示位数不保证误差界。数值求根可指定实初值，数值积分需有限实区间。一般假设系统和形式化证明留在后续阶段。
+- 支持常见数学 LaTeX 子集，暂不支持任意宏、多个自变量的函数定义、通用非线性方程组与通用隐式曲线。MathLive 可显示的语法比计算器可求值的语法多。遇到歧义先检查分组与计算结果。
 - 保留显式分母和部分实函数的约束。原函数按成立区间理解。复杂参数条件、分支、奇点与反常积分仍需人工复核。图像为实数采样，可能漏掉细节和非多项式间断点。空心点识别主要针对低次多项式分母。
 - 每个工作区最多 80 行，每行 1024 字符，最多叠加 10 条曲线。求导阶数上限 12，矩阵上限 10×10。整表计算超时 10 秒，分析和采样各 5 秒。遇到超时可编辑或删去耗时行再试。
 
@@ -86,7 +90,7 @@
 
 - macOS Apple Silicon 用户下载 arm64 ZIP，解压后将 XianCalc.app 移至个人应用程序目录。当前采用临时签名，未经 Apple 公证，系统可能阻止启动。
 - Windows x64 用户解压完整 ZIP，在解压目录内运行 XianCalc.exe，保留同目录的运行时文件。依赖 Microsoft Edge WebView2。
-- 使用 Ubuntu 24.04 等满足依赖的 Linux 发行版时，可在下载目录执行 `sudo apt install ./XianCalc-0.3.0-linux.deb`，再从应用菜单打开弦算。
+- 使用 Ubuntu 24.04 等满足依赖的 Linux 发行版时，可在下载目录执行 `sudo apt install ./XianCalc-*-linux.deb`，再从应用菜单打开弦算。
 
 实际可用的安装包以 Release 所列文件为准。下载后可用 SHA256SUMS 核对文件完整性。
 
@@ -124,6 +128,8 @@ XianCalc (弦算) is an offline desktop calculator for symbolic algebra, calculu
 [Download a build](https://github.com/KKKKeybird/XianCalc/releases/latest) · [Report a problem](https://github.com/KKKKeybird/XianCalc/issues) · [MIT license](LICENSE)
 
 Select **文本** (text) to preview a query like `sum x^n/n from n=1 to infinity` or `solve x^2 <= 4`. Press Enter to calculate. The offline parser recognizes a limited set of Chinese and English patterns. In **公式** (formula) mode, use Tab to move between slots, Space to leave a fraction or exponent, and parentheses for grouped expressions such as `x^(n+1)`.
+
+See the [math reference](docs/mathematics.md) for worked input examples, including systems, ordinary differential equations, multivariate calculus, eigenvectors, numerical methods and probability distributions.
 
 ### Try a moving discontinuity
 

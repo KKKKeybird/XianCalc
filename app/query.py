@@ -6,7 +6,9 @@ No plot or previous worksheet binding is needed to build a report.
 
 import sympy as s
 
+from .calculus import multivariate, numeric
 from .mathcore import Environment
+from .operators import linear
 from .parser import Parser, split_relation, tokens
 from .sums import sum_cards
 from .worksheet import analysis, approx, evaluate_line, tex
@@ -21,6 +23,8 @@ def query_mode(text):
 
 
 def followups(entry, latex, complex_mode, digits):
+    if entry.cards is not None:
+        return entry.cards
     answer = entry.answer
     if not answer or "error" in entry.output:
         return []
@@ -58,6 +62,26 @@ def followups(entry, latex, complex_mode, digits):
                     return other.output["exact"]
 
             add("在复数域中求解", alternative)
+        if (
+            kind == "equation"
+            and expr.has(s.ConditionSet)
+            and entry.plot
+            and entry.var
+            and not complex_mode
+        ):
+
+            def samples():
+                roots = []
+                for seed in [0, 1, -1, 3, -3]:
+                    try:
+                        z = numeric(entry.plot, entry.var, [s.Integer(seed)], "nsolve", digits)
+                    except (ValueError, TypeError, NotImplementedError, ArithmeticError):
+                        continue
+                    if all(abs(r - z) > 10 ** (2 - digits) for r in roots):
+                        roots.append(z)
+                return s.FiniteSet(*roots) if roots else None
+
+            add("找到的数值根（非穷举）", samples)
         if kind == "equation" and entry.plot:
             add("移项后", lambda: tex(entry.plot.expr) + "=0")
             if (
@@ -80,8 +104,23 @@ def followups(entry, latex, complex_mode, digits):
             if rows <= 4 and expr.det().is_zero is False:
                 add("逆矩阵", expr.inv)
         add("转置", lambda: expr.T)
+        if not expr.free_symbols and max(rows, cols) <= 5:
+            add("行最简形", lambda: linear("rref", [expr]))
+            if expr.rank() < cols:
+                add("零空间基", lambda: linear("nullspace", [expr]))
+            if rows == cols:
+                add("特征多项式", lambda: linear("charpoly", [expr]))
+                add("特征值（含重数）", lambda: linear("eigenvalues", [expr]))
+                if rows <= 3:
+                    add("特征值与对应的基", lambda: linear("eigenvectors", [expr]))
+        if min(rows, cols) == 1:
+            add("向量长度", expr.norm)
         return cards
 
+    if kind in {"maximize", "minimize"}:
+        add("最值", lambda: expr[0])
+        add("对应的自变量", lambda: expr[1])
+        return cards
     if kind in ("int", "diff", "limit", "sum", "prod", "series"):
         # Use the already parsed grammar for the submitted formula. Never evaluate
         # copied LaTeX result strings or concatenate them into a Python program.
@@ -125,6 +164,17 @@ def followups(entry, latex, complex_mode, digits):
                 add("展开", lambda: expanded)
         return cards
 
+    if (
+        kind == "expr"
+        and 2 <= len(expr.free_symbols) <= 4
+        and s.count_ops(expr) < 30
+        and not expr.has(s.Sum, s.Integral)
+    ):
+        coords = sorted(expr.free_symbols, key=s.default_sort_key)
+        add("变量顺序", lambda: s.Tuple(*coords))
+        add("梯度", lambda: multivariate("grad", expr, coords))
+        add("海森矩阵", lambda: multivariate("hessian", expr, coords))
+        add("拉普拉斯算子", lambda: multivariate("laplacian", expr, coords))
     if expr.is_Integer and 1 < abs(expr) < 10**12:
         factors = s.factorint(abs(int(expr)))
         if len(factors) > 1 or max(factors.values()) > 1:

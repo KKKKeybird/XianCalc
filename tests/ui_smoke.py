@@ -85,8 +85,9 @@ def main():
         page.locator("#clearQuery").click()
         page.locator(".sample").nth(5).click()
         page.wait_for_function(
-            "!classic.busy && document.querySelectorAll('.result-pod').length==6"
+            "!classic.busy && document.querySelectorAll('.result-pod').length>=9"
         )
+        assert "特征值（含重数）" in page.locator("#queryResults").inner_text()
         page.screenshot(path=out / "matrix.png")
         page.locator("#querySource").click()
         page.locator("textarea").fill("Sum[Power[x,-n],{n,1,+∞}]")
@@ -294,6 +295,26 @@ def main():
         page.locator("#plain").fill("x^2 <= 4")
         enter()
         assert page.evaluate("classic.row.kind") == "inequality"
+        for source, kind, fragment in [
+            ("solve x+y=3,x-y=1", "system", "行最简形"),
+            ("y''+y=0,y(0)=1,y'(0)=0", "ode", "代回原方程"),
+            ("eigenvalues([2,1;1,2])", "eigenvalues", "代数重数"),
+            ("nsolve(cos(x)-x,x,1)", "nsolve", "残差"),
+            ("maximize x*(1-x) from 0 to 1", "maximize", "对应的自变量"),
+        ]:
+            page.locator("#plain").fill(source)
+            enter()
+            assert page.evaluate("classic.row.kind") == kind
+            assert fragment in page.locator("#queryResults").inner_text()
+            assert page.locator(".primary-answer .ML__error").count() == 0
+            if kind == "system":
+                page.wait_for_function("document.querySelector('#toast').hidden")
+                page.screenshot(path=out / "system.png")
+                page.locator("#typeset").click()
+                page.wait_for_function("document.activeElement===classic.mf")
+                enter()
+                assert page.evaluate("classic.row.kind") == "system"
+                page.locator("#linear").click()
         page.set_viewport_size({"width": 420, "height": 610})
         assert page.evaluate("document.querySelector('#classic').scrollWidth<=420")
         print(

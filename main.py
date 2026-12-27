@@ -115,8 +115,31 @@ def run():
                 time.sleep(0.1)
             else:
                 raise AssertionError("text preview or convergence report did not complete")
+            for source, kind, fragment in [
+                ("Solve[{x+y==3,x-y==1},{x,y}]", "system", "2,"),
+                ("y''+y=0,y(0)=1,y'(0)=0", "ode", r"\cos"),
+                ("Eigenvalues[{{2,1},{1,2}}]", "eigenvalues", "3"),
+                ("nsolve(cos(x)=x,x,1)", "nsolve", "0.739085"),
+                ("nint(sin(cos(x)),x,0,1)", "nint", "0.738642"),
+            ]:
+                window.evaluate_js(
+                    """(() => {
+                    const field=document.getElementById('plain');
+                    field.value=%s;
+                    field.dispatchEvent(new Event('input'));
+                    document.getElementById('submitQuery').click();
+                })()"""
+                    % json.dumps(source)
+                )
+                for _ in range(110):
+                    state = window.evaluate_js("window.xianTestState().mathResult")
+                    if state and state.get("kind") == kind and fragment in state["exact"]:
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise AssertionError(f"native query failed: {kind}")
             print(
-                "PASS: text preview, endpoints, conditional series, query report, switch, native WebView, local fonts, worker, plot, edit, session",
+                "PASS: systems, ODE, eigenvalues, numerical root and integral, text preview, endpoints, conditional series, query report, switch, native WebView, local fonts, worker, plot, edit, session",
                 flush=True,
             )
             checks.append(True)

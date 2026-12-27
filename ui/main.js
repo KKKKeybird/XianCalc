@@ -715,8 +715,10 @@ function renderAnalysis(message = '') {
     if (picks.length) summary.append(...picks.map((c) => card(c.title, c.latex)));
     for (const c of cards) pane.append(card(c.title, c.latex, true, c.text));
   } else if (r.exact) {
-    summary.append(card('精确结果', r.exact));
-    pane.append(card('精确结果', r.exact));
+    const title = r.numeric ? '数值近似' : '精确结果';
+    summary.append(card(title, r.exact));
+    pane.append(card(title, r.exact));
+    for (const c of cards) pane.append(card(c.title, c.latex, true, c.text));
     if (r.approx) {
       summary.append(card('数值近似', r.approx));
       pane.append(card('数值近似', r.approx));
@@ -875,6 +877,17 @@ function help() {
     ['展开', '\\operatorname{expand}((x+1)^3)'],
     ['因式分解', '\\operatorname{factor}(x^2-1)'],
     ['数值近似', '\\frac{\\pi}{7}'],
+    ['方程组', '\\begin{cases}x+y=3\\\\x-y=1\\end{cases}'],
+    ['微分方程', "\\begin{cases}y''(x)+y(x)=0\\\\y(0)=1\\\\y'(0)=0\\end{cases}"],
+    ['连写不等式', '-1<2x+1\\le 5'],
+    ['混合偏导数', '\\operatorname{partial}(x^2y,x,y)'],
+    ['梯度', '\\operatorname{grad}(x^2+y^2,x,y)'],
+    ['特征值', '\\operatorname{eigenvalues}([2,1;1,2])'],
+    ['数值求根', '\\operatorname{nsolve}(\\cos(x)-x,x,1)'],
+    ['数值积分', '\\operatorname{nint}(\\sin(\\cos(x)),x,0,1)'],
+    ['区间最大值', '\\operatorname{maximize}(x(1-x),x,0,1)'],
+    ['拉普拉斯变换', '\\operatorname{laplace}(\\sin(t),t,s)'],
+    ['二项分布', '\\operatorname{binomcdf}(10,0.5,3)'],
     ['泰勒展开', '\\operatorname{series}(\\sin(x),x,0,6)'],
   ];
   const grid = make('div', 'examples');
@@ -894,7 +907,7 @@ function help() {
       'hint',
       '逐行引用上文，变量名为单字母。e、i、π 为常量，ln 和 log 默认为自然对数。建议明确使用括号。支持常用 LaTeX 数学子集。',
     ),
-    make('p', 'hint', '弦算 XianCalc · 0.3.0　离线计算 · SymPy / MathLive'),
+    make('p', 'hint', '弦算 XianCalc · 0.4.0　离线计算 · SymPy / MathLive'),
   );
   modal('使用帮助', box);
 }
@@ -1015,8 +1028,10 @@ if (window.pywebview?.api) init();
 else window.addEventListener('pywebviewready', init, { once: true });
 
 window.xianTestState = () => ({
+  mathResult: classic && !classic.busy && !$('#queryResults').hidden ? classic.row : null,
   geometric:
-    !!$('.query-conditions')?.innerText.includes('收敛条件') && $('#queryResults').innerText.includes('部分和'),
+    !!$('.query-conditions')?.innerText.includes('收敛条件') &&
+    $('#queryResults').innerText.includes('部分和'),
   powerSeries:
     !!$('#interpretation .math') &&
     $('#queryResults').innerText.includes('条件收敛') &&

@@ -10,10 +10,17 @@ class InputError(ValueError):
 UNARY = set(
     """sin cos tan asin acos atan arcsin arccos arctan sinh cosh tanh
 cot sec csc ln log exp abs sqrt floor ceil det inv rank trace transpose
-factor expand simplify factorial re im arg""".split()
+factor expand simplify factorial re im arg conjugate sign erf erfc zeta Gamma betaFn besselj bessely sinc acosh asinh atanh sind cosd tand""".split()
 )
 COMMANDS = UNARY | set(
-    "diff int sum prod limit lim solve series gcd lcm binomial mean median variance stdev".split()
+    """diff int sum prod limit lim solve series gcd lcm binomial mean median variance stdev
+    grad gradient jacobian hessian divergence curl laplacian partial
+    eigenvalues eigenvectors charpoly nullspace rref dot cross norm distance angle adjugate
+    linsolve nsolve nint leftlim rightlim domain range minimize maximize critical
+    apart cancel together trigsimp expandtrig discriminant resultant
+    laplace invlaplace normalpdf normalcdf binompdf binomcdf poissonpdf poissoncdf
+    samplevar samplestdev covariance correlation permutations modulus
+    """.split()
 )
 GREEK = set(
     "alpha beta gamma delta epsilon theta lambda mu nu xi rho sigma tau phi psi omega".split()
@@ -68,6 +75,7 @@ TOKEN = re.compile(
 )
 TRANS = str.maketrans(
     {
+        "°": "*pi/180",
         "×": "*",
         "≤": "<=",
         "≥": ">=",
@@ -103,6 +111,12 @@ def tokens(text):
             raise InputError(f"暂不支持函数 {command}")
     text = re.sub(r"\\(?:operatorname|mathrm|mathit|text|mathbf)\s*\{([A-Za-z]+)\}", r" \1 ", text)
     text = re.sub(r"\\(?:,|;|:|!| |quad\b|qquad\b|thinspace\b)", " ", text)
+    text = re.sub(
+        r"\\lim_\{([a-zA-Z])\\to\s*([+-]?[0-9.]+)\^\{?([+-])\}?\}\s*(.+)$",
+        lambda m: ("rightlim" if m[3] == "+" else "leftlim") + f"({m[4]},{m[1]},{m[2]})",
+        text,
+    )
+    text = text.replace(r"\begin{cases}", "").replace(r"\end{cases}", "").replace("&=", "=")
     text = re.sub(r"\\begin\{[bp]?matrix\}", " [", text)
     text = re.sub(r"\\end\{[bp]?matrix\}", "] ", text).replace("\\\\", ";").replace("&", ",")
     text = re.sub(r"\^\{((?:\s*\\prime\s*)+)\}", lambda m: "'" * m[1].count(r"\prime"), text)

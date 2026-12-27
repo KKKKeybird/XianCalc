@@ -59,9 +59,27 @@ class Entry:
     plot: Value | None = None
     var: s.Symbol | None = None
     answer: Value | None = None
+    cards: list | None = None
 
 
 def evaluate_line(text, mode, env, digits):
+    from . import calculus, operators
+    from .relations import compound
+    from .systems import solve_problem
+
+    problem = compound(tokens(text))
+    if problem:
+        exact, result, extras, note = solve_problem(problem, env, tex)
+        row = dict(kind=problem[0], exact=exact, guards="", approx="", name="")
+        if result is s.S.EmptySet:
+            row["note"] = "当前数域无解"
+        elif note:
+            row["note"] = note
+        return Entry(
+            row,
+            answer=value(result),
+            cards=[{"title": label, "latex": tex(v)} for label, v in extras],
+        )
     if mode == "query":
         from .query import query_mode
 
@@ -100,7 +118,22 @@ def evaluate_line(text, mode, env, digits):
             shadow.add(lhs[0])
     raw = env.evaluate(tree, shadow)
     kind = "expr"
-    answer = simplified(raw) if tree[0] not in ("factor", "expand", "series") else raw
+    answer = (
+        simplified(raw)
+        if tree[0]
+        not in (
+            "factor",
+            "expand",
+            "series",
+            "apart",
+            "expandtrig",
+            "together",
+            "cancel",
+            "nint",
+            "nsolve",
+        )
+        else raw
+    )
     caption = ""
     if relation and not define:
         orig = env.evaluate(Parser(lhs, env.functions).parse(), shadow)
@@ -159,6 +192,8 @@ def evaluate_line(text, mode, env, digits):
             kind = "function" if function else "variable"
         elif tree[0] in ("diff", "int", "limit", "sum", "prod", "series", "solve"):
             kind = tree[0]
+        elif tree[0] in calculus.VECTOR | calculus.SCALAR | operators.LINEAR | operators.STATS:
+            kind = tree[0]
         elif answer.expr.is_Matrix:
             kind = "matrix"
 
@@ -170,23 +205,59 @@ def evaluate_line(text, mode, env, digits):
         guards=details(answer),
         name=name,
     )
+    labels = {
+        "minimize": "依次为最小值、取到最小值的自变量集合",
+        "maximize": "依次为最大值、取到最大值的自变量集合",
+        "eigenvalues": "按代数重数列出，包含复特征值",
+        "eigenvectors": "每组依次为特征值和对应特征子空间的一组基",
+        "nsolve": "从指定初值找到的一个近似根，已检验残差，不代表全部解",
+        "nint": "数值积分估计，显示位数不代表误差上界",
+        "nullspace": "列出零空间的一组基，空基表示仅含零向量",
+        "critical": "仅列出导数为零的点，另需检查不可导点与边界",
+        "domain": "原式的实数定义域",
+        "linsolve": "解向量按列顺序排列，未定分量为自由参数",
+    }
+    if kind in labels:
+        output["note"] = labels[kind]
+    if kind in {"nsolve", "nint"} or expr.has(s.Float):
+        output["exact"] = r"\approx " + output["exact"]
+        output["approx"] = ""
+        output["numeric"] = True
     if answer.series:
         output["infiniteSum"] = True
         if (
             answer.series.verdict or answer.series.geometric_criterion
         ) and answer.series.condition is not s.true:
             output["convergence"] = True
+    if (
+        kind == "int"
+        and isinstance(expr, s.Integral)
+        and len(expr.limits) == 1
+        and len(expr.limits[0]) == 3
+        and not expr.free_symbols
+        and not env.complex
+    ):
+        x, a, b = expr.limits[0]
+        try:
+            integrand = env.evaluate(tree[1], shadow | {x.name})
+            output["approx"] = tex(calculus.numeric(integrand, x, [a, b], "nint", digits))
+        except (ValueError, ArithmeticError, NotImplementedError, TypeError):
+            pass
     if answer.constant and not expr.has(s.Integral):
         output["exact"] += r" + C"
     if expr.has(s.ConditionSet, s.Integral, s.Sum, s.Product, s.Limit, s.Derivative):
         output["note"] = "未完全求出，保留符号形式"
+    if expr.has(s.Integral) and output["approx"]:
+        output["note"] = "保留积分原式并给出数值估计"
     if answer.series and expr.has(s.Sum):
         output["note"] = (
             "尚未求出闭式，已单独判定收敛性"
             if answer.series.verdict
             else "尚未求出闭式，收敛性待定"
         )
-    if expr is s.S.EmptySet:
+    if expr is s.S.EmptySet and kind == "nullspace":
+        output["note"] = "零空间仅含零向量，其基为空集"
+    if expr is s.S.EmptySet and kind not in {"nullspace", "critical", "domain", "range"}:
         output["note"] = "当前数域无解"
     free = graph.expr.free_symbols.union(*(g.free_symbols for g in graph.guards))
     if var is None and len(free) == 1:
@@ -195,7 +266,7 @@ def evaluate_line(text, mode, env, digits):
         not var
         or free - {var}
         or graph.expr.is_Matrix
-        or isinstance(graph.expr, s.Set)
+        or isinstance(graph.expr, (s.Set, s.Tuple))
         or graph.expr.has(s.Integral, s.Sum, s.Product, s.Limit, s.Order, s.Derivative)
     ):
         graph = var = None
@@ -249,11 +320,11 @@ def analysis(v, x, complex_mode):
             # One unsupported transform must not hide the other results.
             pass
 
+    @lru_cache(maxsize=1)
     def domain():
-        d = s.calculus.util.continuous_domain(expr, x, s.S.Reals)
-        for g in v.guards:
-            d = d.intersect(g.as_set())
-        return d
+        from .calculus import continuous
+
+        return continuous(v, x)
 
     if not complex_mode:
         add("实数连续区间", domain)
@@ -265,6 +336,35 @@ def analysis(v, x, complex_mode):
         factor = s.factor(expr)
         if factor != expr:
             add("因式分解", lambda: factor)
+    if (
+        not complex_mode
+        and expr.has(x)
+        and s.count_ops(expr) <= 15
+        and not expr.has(s.Piecewise, s.Mod)
+    ):
+        if expr.is_rational_function(x) and max(s.degree(p, x) for p in expr.as_numer_denom()) <= 4:
+            derivative = expr.diff(x)
+
+            def sign_set(sign):
+                points = domain().intersect(sign.as_set())
+                return None if points is s.S.EmptySet else points
+
+            add("导数为正", lambda: sign_set(derivative > 0))
+            add("导数为负", lambda: sign_set(derivative < 0))
+            if not expr.is_polynomial(x):
+                add("部分分式", lambda: s.apart(expr, x) if s.apart(expr, x) != expr else None)
+
+                def asymptote():
+                    a, b = s.cancel(expr).as_numer_denom()
+                    if b.has(x):
+                        quotient = s.div(a, b, x)[0]
+                        if s.degree(quotient, x) <= 1:
+                            return "y=" + tex(quotient)
+
+                add("无穷远渐近线", asymptote)
+            add("实数值域", lambda: s.calculus.util.function_range(expr, x, domain()))
+        if not v.guards and expr.has(s.sin, s.cos):
+            add("周期", lambda: s.calculus.util.periodicity(expr, x))
     if s.count_ops(expr) < 22:
 
         def primitive():
@@ -360,7 +460,7 @@ class Worksheet:
         self.keys = self.keys[:i]
         self.envs = self.envs[:i]
         self.entries = self.entries[:i]
-        env = self.envs[-1] if i else Environment(opts[0])
+        env = self.envs[-1] if i else Environment(*opts)
         for key in keys[i:]:
             new_env = env.copy()
             try:
@@ -384,6 +484,12 @@ class Worksheet:
             return {"cards": followups(self.entries[0], self.keys[0][0], *self.opts)}
         if req["action"] == "analyze":
             e = self.entries[req["index"]]
+            if e.cards is not None:
+                return e.cards
+            if e.answer and e.answer.expr.is_Matrix:
+                from .query import followups
+
+                return {"cards": followups(e, self.keys[req["index"]][0], *self.opts)}
             if e.answer and e.answer.series:
                 return {"cards": sum_cards(e.answer, tex, self.opts[0])}
             return {"cards": analysis(e.plot, e.var, self.opts[0]) if e.plot else []}

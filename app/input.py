@@ -6,7 +6,9 @@ No SymPy evaluation takes place while the user is typing.
 
 import re
 
+from .brackets import translate
 from .parser import ALIASES, GREEK, InputError, Parser, is_variable, split_relation, tokens
+from .relations import compound, render_compound
 
 
 def normalize(source):
@@ -14,16 +16,24 @@ def normalize(source):
         raise InputError("请输入不超过 1024 个字符的表达式")
     text = source.strip().strip("$").translate(str.maketrans("（）［］，；＝：", "()[],;=:"))
     text = re.sub(r"\s+", " ", text)
+    text = re.sub(
+        r"^nsolve\(([^,=]+)=([^,=]+),\s*([a-zA-Z]),(.+)\)$", r"nsolve((\1)-(\2),\3,\4)", text
+    )
+    text = re.sub(r"^gamma\(", "Gamma(", text)
+    if text.count("=") > 1:
+        text = re.sub(r"\s+and\s+|，|且", ",", text, flags=re.I)
     text = re.sub(r"(?<!\\)\b(?:infinity|infty|inf)\b|无穷大|无穷", "oo", text, flags=re.I)
     text = re.sub(r"(?<![\w.])(\d+(?:\.\d*)?)[Ee]([+-]?\d+)\b", r"(\1*10^(\2))", text)
     text = text.replace("**", "^").replace("＋", "+").replace("－", "-").replace("π", "pi")
+    text = re.sub(
+        r"^(?:解方程组|求解方程组|解微分方程|solve system(?: of equations)?\s+|solve ode\s+)\s*",
+        "",
+        text,
+        flags=re.I,
+    )
     text = re.sub(r"^(?:求解方程|解方程|solve\s+)(?=.+[=<>≤≥≠])", "", text, flags=re.I).strip()
     text = re.sub(r"^solve\(([^,=]+)=([^,=]+),\s*([a-zA-Z])\)$", r"solve((\1)-(\2),\3)", text)
-    text = re.sub(
-        r"^Sum\[\s*Power\[\s*([A-Za-z])\s*,\s*(-?[A-Za-z])\s*\]\s*,\s*\{\s*([A-Za-z])\s*,\s*(-?\d+)\s*,\s*\+?([∞\w]+)\s*\}\s*\]$",
-        r"sum(\1^(\2),\3,\4,\5)",
-        text,
-    )
+    text = translate(text)
     solve_for = re.fullmatch(r"([^=<>]+)=([^=<>]+) for ([a-z])", text, re.I)
     if solve_for:
         return f"solve(({solve_for[1]})-({solve_for[2]}),{solve_for[3]})"
@@ -37,6 +47,33 @@ def normalize(source):
     if taylor:
         return f"series({taylor[1]},x,{taylor[2]},{int(taylor[3]) + 1})"
     ops = [
+        (r"(?:eigenvalues(?: of)?\s+|特征值\s*)(.+)", r"eigenvalues(\1)"),
+        (r"(?:eigenvectors(?: of)?\s+|特征向量\s*)(.+)", r"eigenvectors(\1)"),
+        (r"(?:row reduce\s+|行最简形\s*)(.+)", r"rref(\1)"),
+        (
+            r"(domain|range|minimize|maximize)(?: of)?\s+(.+?)\s+(?:from|on)\s+(.+?)\s+to\s+(.+)",
+            r"\1(\2,x,\3,\4)",
+        ),
+        (r"(domain|range|minimize|maximize)(?: of)?\s+(.+)", r"\1(\2,x)"),
+        (r"定义域\s*(.+)", r"domain(\1,x)"),
+        (r"值域\s*(.+)", r"range(\1,x)"),
+        (r"(?:partial fractions(?: of)?\s+|部分分式\s*)(.+)", r"apart(\1,x)"),
+        (
+            r"(?:integrate|int)\s+(.+?)\s+from\s+([a-z])\s*=\s*(.+?)\s+to\s+(.+)",
+            r"int(\1,\2,\3,\4)",
+        ),
+        (
+            r"(?:numerically integrate|数值积分)\s*(.+?)\s*(?:from|从)\s*(.+?)\s*(?:to|到)\s*(.+)",
+            r"nint(\1,x,\2,\3)",
+        ),
+        (
+            r"(?:lim(?:it)?\s+|求极限\s*|极限\s*)(.+?)\s*(?:as|,)\s*(\w)\s*(?:->|→|趋于)\s*(.+?)\^?\+",
+            r"rightlim(\1,\2,\3)",
+        ),
+        (
+            r"(?:lim(?:it)?\s+|求极限\s*|极限\s*)(.+?)\s*(?:as|,)\s*(\w)\s*(?:->|→|趋于)\s*(.+?)\^?-",
+            r"leftlim(\1,\2,\3)",
+        ),
         (r"(?:mean(?: of)?\s+|平均值\s*)(.+)", r"mean(\1)"),
         (r"(?:median(?: of)?\s+|中位数\s*)(.+)", r"median(\1)"),
         (r"(?:standard deviation(?: of)?\s+|总体标准差\s*)(.+)", r"stdev(\1)"),
@@ -153,7 +190,8 @@ def fmt(node, outer=0):
         return r"\sqrt{" + fmt(args[0]) + "}"
     if op == "root":
         return r"\sqrt[" + fmt(args[1]) + "]{" + fmt(args[0]) + "}"
-    op = ALIASES.get(op, op)
+    if op != "partial":
+        op = ALIASES.get(op, op)
     name = (
         "\\" + op
         if op
@@ -163,9 +201,24 @@ def fmt(node, outer=0):
     return name + group(",".join(map(fmt, args)))
 
 
+def canonical(tree):
+    if not isinstance(tree, tuple):
+        return tree
+    if tree[0] == "diff" and len(tree) == 3:
+        tree = (*tree, ("number", "1"))
+    return tuple(map(canonical, tree))
+
+
 def preview(source):
     try:
-        lhs, op, rhs = split_relation(tokens(normalize(source)))
+        ts = tokens(normalize(source))
+        problem = compound(ts)
+        if problem:
+            text = render_compound(problem, fmt)
+            if compound(tokens(text)) != problem:
+                raise InputError("请检查每个方程的分组")
+            return {"latex": text}
+        lhs, op, rhs = split_relation(ts)
         text = ""
         if op:
             if (
@@ -185,9 +238,7 @@ def preview(source):
         _, back, result = split_relation(tokens(text))
         if back != op:
             raise InputError("请检查关系符号")
-        if tree[0] == "diff" and len(tree) == 3:
-            tree = (*tree, ("number", "1"))
-        if Parser(result).parse() != tree:
+        if canonical(Parser(result).parse()) != canonical(tree):
             raise InputError("请用括号明确运算顺序，或切换至公式编辑")
         return {"latex": text}
     except InputError as exc:
